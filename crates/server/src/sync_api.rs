@@ -144,6 +144,7 @@ pub(crate) async fn preview_sync(
     let catalog_revision_for_job = catalog_revision.clone();
     let idempotency_key = request.idempotency_key.clone();
     let tracked = spawn_blocking(move || {
+        let mut adapter = adapter;
         let runtime = Builder::new_current_thread()
             .enable_all()
             .build()
@@ -170,7 +171,7 @@ pub(crate) async fn preview_sync(
 
             sync_engine::synchronize(
                 &store,
-                &mut {adapter},
+                &mut adapter,
                 sync_request,
                 sync_engine::SyncJobContext {
                     device_id: &device_id,
