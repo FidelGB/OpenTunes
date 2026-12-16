@@ -27,7 +27,8 @@ pub struct DeviceIdentity {
 impl DeviceIdentity {
     pub fn from_transport_identifier(identifier: &str) -> Result<Self, DeviceManagerError> {
         let canonical = identifier.trim();
-        if canonical.is_empty() || canonical.len() > 512 || canonical.chars().any(char::is_control) {
+        if canonical.is_empty() || canonical.len() > 512 || canonical.chars().any(char::is_control)
+        {
             return Err(DeviceManagerError::InvalidHardwareIdentifier);
         }
         let mut digest = Sha256::new();
