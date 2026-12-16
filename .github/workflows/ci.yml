@@ -34,7 +34,7 @@ jobs:
       - name: Format sources
         run: cargo fmt --all
 
-      - name: Resolve and check workspace
+      - name: Resolve dependencies and check workspace
         run: cargo check --workspace
 
       - name: Run tests
