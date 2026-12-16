@@ -13,7 +13,7 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
 };
-use tokio::sync::Mutex as AsyncMutex;
+use tokio::{runtime::Builder, task::spawn_blocking};
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct SyncPreviewRequest {
@@ -134,43 +134,62 @@ pub(crate) async fn preview_sync(
         )
     })?;
 
-    // Engine contains transport/session state that is Send but not necessarily
-    // Sync. A Tokio mutex makes the handler future Send without sharing the
-    // adapter concurrently; the global writer lease serializes actual runs.
-    let adapter = AsyncMutex::new(adapter);
-    let mut adapter = adapter.lock().await;
+    // rustunes::Engine::sync retains a !Send future because its validated
+    // plan may own a rusqlite Connection. Run the entire coordinator on a
+    // dedicated current-thread runtime inside spawn_blocking: Axum's handler
+    // remains Send, while rustunes is never polled on a multi-thread runtime.
+    let store = state.store.clone();
+    let device_id = device.id.clone();
+    let root_key_for_job = root_key.clone();
+    let catalog_revision_for_job = catalog_revision.clone();
+    let idempotency_key = request.idempotency_key.clone();
+    let tracked = spawn_blocking(move || {
+        let runtime = Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(anyhow::Error::from)?;
+        runtime.block_on(async move {
+            let selection = SelectionOptions::default();
+            let sync_request = SyncRequest {
+                source: &canonical_root,
+                state: &canonical_device_state,
+                snapshot: None,
+                journal: None,
+                selection: &selection,
+                host_name: "OpenTunes",
+                dry_run: true,
+                seconds: 120,
+                add_only: true,
+                flac_to_alac: false,
+                batch_size: 100,
+                pinned: None,
+                library: None,
+                removals: &[],
+                leftover_files: None,
+            };
 
-    let selection = SelectionOptions::default();
-    let sync_request = SyncRequest {
-        source: &canonical_root,
-        state: &canonical_device_state,
-        snapshot: None,
-        journal: None,
-        selection: &selection,
-        host_name: "OpenTunes",
-        dry_run: true,
-        seconds: 120,
-        add_only: true,
-        flac_to_alac: false,
-        batch_size: 100,
-        pinned: None,
-        library: None,
-        removals: &[],
-        leftover_files: None,
-    };
-
-    let tracked = sync_engine::synchronize(
-        &state.store,
-        &mut adapter,
-        sync_request,
-        sync_engine::SyncJobContext {
-            device_id: &device.id,
-            root_key: &root_key,
-            catalog_revision: &catalog_revision,
-            idempotency_key: &request.idempotency_key,
-        },
-    )
+            sync_engine::synchronize(
+                &store,
+                &mut {adapter},
+                sync_request,
+                sync_engine::SyncJobContext {
+                    device_id: &device_id,
+                    root_key: &root_key_for_job,
+                    catalog_revision: &catalog_revision_for_job,
+                    idempotency_key: &idempotency_key,
+                },
+            )
+            .await
+        })
+    })
     .await
+    .map_err(|error| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "sync_worker_failed",
+            error.to_string(),
+        )
+    })?
     .map_err(|error| {
         ApiError::new(
             StatusCode::BAD_GATEWAY,
