@@ -1,4 +1,4 @@
-//! HTTP API for device registration and USB pairing.
+//! HTTP API for library scanning, device registration, and USB pairing.
 //!
 //! The API binds to loopback by default. Exposing it beyond the host requires
 //! an authenticated reverse proxy; pairing endpoints must not be published
@@ -15,6 +15,7 @@ use axum::{
 use device_manager::{
     DeviceIdentity, DeviceManager, UsbPairingConfig, UsbPairingError, pair_usb_device,
 };
+use library_scanner::scan_with_metadata;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use state_store::{DeviceRecord, StateStore};
@@ -27,7 +28,7 @@ use std::{
     sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
-use tokio::{net::TcpListener, sync::Mutex};
+use tokio::{net::TcpListener, sync::Mutex, task::spawn_blocking};
 use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
 
@@ -35,6 +36,7 @@ use uuid::Uuid;
 struct AppState {
     store: Arc<Mutex<StateStore>>,
     pairing: UsbPairingConfig,
+    music_root: Option<PathBuf>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -91,17 +93,21 @@ async fn main() -> AnyResult<()> {
         .parse()
         .context("OPENTUNES_BIND must be a socket address")?;
 
+    let music_root = env::var_os("OPENTUNES_MUSIC_DIR").map(PathBuf::from);
     let state = AppState {
         store: Arc::new(Mutex::new(store)),
         pairing: UsbPairingConfig {
             host_id,
             host_name: Some("OpenTunes".to_owned()),
         },
+        music_root,
     };
     let app = Router::new()
         .route("/health", get(health))
         .route("/api/devices", get(list_devices))
         .route("/api/devices/pair", post(pair_device))
+        .route("/api/library", get(library_status))
+        .route("/api/library/scan", post(scan_library))
         .with_state(state);
 
     let listener = TcpListener::bind(bind)
@@ -134,6 +140,145 @@ async fn list_devices(State(state): State<AppState>) -> std::result::Result<Json
     })?;
     let devices: Vec<Value> = devices.iter().map(device_json).collect();
     Ok(Json(json!({ "devices": devices })))
+}
+
+async fn library_status(
+    State(state): State<AppState>,
+) -> std::result::Result<Json<Value>, ApiError> {
+    let Some(root) = state.music_root.as_ref() else {
+        return Ok(Json(json!({
+            "configured": false,
+            "status": "unconfigured",
+            "message": "Set OPENTUNES_MUSIC_DIR to the read-only source music directory."
+        })));
+    };
+
+    let canonical_root = match fs::canonicalize(root) {
+        Ok(path) if path.is_dir() => path,
+        Ok(_) => {
+            return Err(ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "music_root_unavailable",
+                "The configured music root is not a directory.",
+            ));
+        }
+        Err(error) => {
+            return Err(ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "music_root_unavailable",
+                error.to_string(),
+            ));
+        }
+    };
+    let root_key = canonical_root.to_string_lossy().into_owned();
+    let store = state.store.lock().await;
+    let active_generation_id = store.active_generation_id(&root_key).map_err(|error| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "store_error",
+            error.to_string(),
+        )
+    })?;
+    let (active_status, file_count, issue_count) = if let Some(id) = active_generation_id.as_deref() {
+        let status = store.generation_status(id).map_err(|error| {
+            ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "store_error", error.to_string())
+        })?;
+        let files = store.generation_file_count(id).map_err(|error| {
+            ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "store_error", error.to_string())
+        })?;
+        let issues = store.generation_issue_count(id).map_err(|error| {
+            ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "store_error", error.to_string())
+        })?;
+        (status, files, issues)
+    } else {
+        (None, 0, 0)
+    };
+
+    Ok(Json(json!({
+        "configured": true,
+        "status": if active_generation_id.is_some() { "ready" } else { "not_scanned" },
+        "root": root_key,
+        "active_generation_id": active_generation_id,
+        "active_generation_status": active_status,
+        "file_count": file_count,
+        "issue_count": issue_count
+    })))
+}
+
+async fn scan_library(
+    State(state): State<AppState>,
+) -> std::result::Result<Json<Value>, ApiError> {
+    let root = state.music_root.clone().ok_or_else(|| {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "music_root_not_configured",
+            "Set OPENTUNES_MUSIC_DIR to the read-only source music directory.",
+        )
+    })?;
+
+    // Metadata probing invokes ffprobe/ffmpeg and can be expensive. Keep it off
+    // the async executor, and never hold the database mutex during traversal.
+    let outcome = spawn_blocking(move || scan_with_metadata(&root))
+        .await
+        .map_err(|error| {
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "scan_task_failed",
+                error.to_string(),
+            )
+        })?
+        .map_err(|error| {
+            ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "music_root_unavailable",
+                error.to_string(),
+            )
+        })?;
+
+    let root_key = outcome.root.to_string_lossy().into_owned();
+    let complete = outcome.is_complete();
+    let file_count = outcome.files.len();
+    let issue_count = outcome.issues.len();
+    let issues: Vec<Value> = outcome
+        .issues
+        .iter()
+        .map(|issue| json!({
+            "path": issue.path.to_string_lossy(),
+            "message": issue.message
+        }))
+        .collect();
+    let started_at = timestamp();
+    let completed_at = timestamp();
+
+    let mut store = state.store.lock().await;
+    let generation_id = store
+        .persist_scan_generation(&root_key, &started_at, &completed_at, &outcome)
+        .map_err(|error| {
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "store_error",
+                error.to_string(),
+            )
+        })?;
+    let active_generation_id = store.active_generation_id(&root_key).map_err(|error| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "store_error",
+            error.to_string(),
+        )
+    })?;
+
+    Ok(Json(json!({
+        "generation_id": generation_id,
+        "root": root_key,
+        "complete": complete,
+        "status": if complete { "completed" } else { "failed" },
+        "file_count": file_count,
+        "issue_count": issue_count,
+        "issues": issues,
+        "active_generation_id": active_generation_id,
+        "promoted": complete
+    })))
 }
 
 async fn pair_device(
@@ -318,5 +463,49 @@ mod tests {
 
         assert!(load_or_create_host_id(&dir).is_err());
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn scan_endpoint_requires_an_explicit_music_root() {
+        let state = AppState {
+            store: Arc::new(Mutex::new(StateStore::in_memory().unwrap())),
+            pairing: UsbPairingConfig {
+                host_id: "00000000-0000-0000-0000-000000000001".to_owned(),
+                host_name: Some("OpenTunes".to_owned()),
+            },
+            music_root: None,
+        };
+
+        let error = scan_library(State(state)).await.unwrap_err();
+
+        assert_eq!(error.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(error.code, "music_root_not_configured");
+    }
+
+    #[tokio::test]
+    async fn complete_empty_scan_is_promoted_as_active_generation() {
+        let root = env::temp_dir().join(format!("opentunes-empty-library-{}", Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let state = AppState {
+            store: Arc::new(Mutex::new(StateStore::in_memory().unwrap())),
+            pairing: UsbPairingConfig {
+                host_id: "00000000-0000-0000-0000-000000000001".to_owned(),
+                host_name: Some("OpenTunes".to_owned()),
+            },
+            music_root: Some(root.clone()),
+        };
+
+        let response = scan_library(State(state.clone())).await.unwrap();
+        assert_eq!(response.0["complete"], true);
+        assert_eq!(response.0["file_count"], 0);
+        assert_eq!(response.0["promoted"], true);
+
+        let root_key = fs::canonicalize(&root).unwrap().to_string_lossy().into_owned();
+        let active = state.store.lock().await.active_generation_id(&root_key).unwrap();
+        assert_eq!(
+            active.as_deref(),
+            response.0["generation_id"].as_str()
+        );
+        fs::remove_dir_all(root).unwrap();
     }
 }
