@@ -4,7 +4,7 @@
 
 OpenTunes is an early-stage, Docker-first project designed to synchronize a Linux-hosted music library with one or more iPhones. It prioritizes safe reconciliation, stable catalog identity, and independent per-device state.
 
-> **Status: early implementation.** Library scanning, durable scan generations, device identity, USB pairing, and the first HTTP API are implemented. End-to-end synchronization is not yet validated on a physical iPhone. Do not use this project to manage a production music library yet.
+> **Status: early implementation.** Library scanning, durable scan generations, normalized catalog reconciliation, device identity, USB pairing, and the first HTTP API are implemented. End-to-end synchronization is not yet validated on a physical iPhone. Do not use this project to manage a production music library yet.
 
 ## Goals
 
@@ -42,7 +42,7 @@ Rust, Tokio, Axum, and SQLite form the service foundation. The design reuses `ru
 | Product goals and safety requirements | Documented |
 | Domain model | Initial design |
 | Rust workspace | Implemented |
-| SQLite migrations and scan generations | Implemented |
+| SQLite migrations, scan generations, and normalized catalog reconciliation | Implemented |
 | Read-only recursive scanner and metadata fingerprints | Implemented |
 | HTTP health, device listing, USB pairing, library status and scan endpoints | Implemented; hardware pairing not validated |
 | Catalog entities and full reconciliation | In progress |
@@ -89,8 +89,8 @@ It listens on `127.0.0.1:8787` by default.
 - `GET /api/devices`: registered devices.
 - `POST /api/devices/pair`: pair one explicitly selected USB-connected iPhone; JSON body `{"udid":"<device-udid>"}`.
 - `GET /api/library`: configured root and active complete scan generation.
-- `POST /api/library/scan`: scan the configured library, extract metadata/fingerprints, and persist a scan generation.
+- `POST /api/library/scan`: scan the configured library, extract metadata/fingerprints, persist a scan generation, and reconcile complete generations into artists, albums, tracks, and file observations.
 
-The scanner requires `ffprobe` and `ffmpeg` on `PATH`. A complete scan is promoted atomically. An incomplete scan is retained for diagnostics but never replaces the active generation. A missing or unavailable root returns an error and cannot create a deletion snapshot.
+The scanner requires `ffprobe` and `ffmpeg` on `PATH`. A complete scan is promoted and reconciled transactionally. An incomplete scan is retained for diagnostics but never replaces the active generation or changes the normalized catalog. A missing or unavailable root returns an error and cannot create a deletion snapshot.
 
 Keep the data directory persistent: it contains SQLite state and the installation-wide host UUID. Mount source music read-only. Do not expose the API directly to an untrusted network; use an authenticated reverse proxy before changing `OPENTUNES_BIND` to a non-loopback address. USB pairing also requires access to the host usbmuxd socket and approval on the iPhone.
