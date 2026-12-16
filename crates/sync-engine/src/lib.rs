@@ -90,13 +90,15 @@ pub async fn synchronize(
                 "journal_recovery_required": true,
                 "error": message,
             });
-            store.finish_sync_job(
-                &handle,
-                SyncJobDisposition::Failed,
-                &timestamp(),
-                &evidence.to_string(),
-                Some(&message),
-            ).context("recording failed synchronization")?;
+            store
+                .finish_sync_job(
+                    &handle,
+                    SyncJobDisposition::Failed,
+                    &timestamp(),
+                    &evidence.to_string(),
+                    Some(&message),
+                )
+                .context("recording failed synchronization")?;
             return Err(error);
         }
     };

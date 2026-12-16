@@ -317,7 +317,9 @@ impl StateStore {
     ) -> Result<SyncJobHandle, StoreError> {
         let job_id = Uuid::new_v4().to_string();
         let operation_id = Uuid::new_v4().to_string();
-        let tx = self.connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let active: Option<String> = tx
             .query_row(
                 "SELECT active_generation_id FROM library_roots WHERE root_key=?1",
@@ -346,12 +348,21 @@ impl StateStore {
             params![operation_id, job_id, root_key, destructive],
         )?;
         tx.commit()?;
-        Ok(SyncJobHandle { job_id, operation_id })
+        Ok(SyncJobHandle {
+            job_id,
+            operation_id,
+        })
     }
 
     /// Mark the durable intent Started before delegating any phone mutation.
-    pub fn start_sync_job(&mut self, handle: &SyncJobHandle, started_at: &str) -> Result<(), StoreError> {
-        let tx = self.connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    pub fn start_sync_job(
+        &mut self,
+        handle: &SyncJobHandle,
+        started_at: &str,
+    ) -> Result<(), StoreError> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let job_changed = tx.execute(
             "UPDATE sync_jobs SET status='running', started_at=?2
              WHERE id=?1 AND status='planning'",
@@ -388,7 +399,9 @@ impl StateStore {
             SyncJobDisposition::Failed => ("failed", "failed"),
             SyncJobDisposition::Cancelled => ("cancelled", "failed"),
         };
-        let tx = self.connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let job_changed = tx.execute(
             "UPDATE sync_jobs SET status=?2, completed_at=?3, error=?4
              WHERE id=?1 AND status='running'",
@@ -417,19 +430,25 @@ impl StateStore {
     }
 
     pub fn sync_job_status(&self, job_id: &str) -> Result<Option<String>, StoreError> {
-        Ok(self.connection.query_row(
-            "SELECT status FROM sync_jobs WHERE id=?1",
-            [job_id],
-            |row| row.get(0),
-        ).optional()?)
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT status FROM sync_jobs WHERE id=?1",
+                [job_id],
+                |row| row.get(0),
+            )
+            .optional()?)
     }
 
     pub fn sync_operation_status(&self, operation_id: &str) -> Result<Option<String>, StoreError> {
-        Ok(self.connection.query_row(
-            "SELECT status FROM sync_operations WHERE id=?1",
-            [operation_id],
-            |row| row.get(0),
-        ).optional()?)
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT status FROM sync_operations WHERE id=?1",
+                [operation_id],
+                |row| row.get(0),
+            )
+            .optional()?)
     }
 }
 
@@ -467,16 +486,22 @@ mod tests {
     }
 
     fn count(store: &StateStore, sql: &str) -> i64 {
-        store.connection.query_row(sql, [], |row| row.get(0)).unwrap()
+        store
+            .connection
+            .query_row(sql, [], |row| row.get(0))
+            .unwrap()
     }
 
     fn insert_test_device(store: &StateStore) {
-        store.connection.execute(
-            "INSERT INTO devices (
+        store
+            .connection
+            .execute(
+                "INSERT INTO devices (
                 id, hardware_identifier_hash, pairing_state, created_at, updated_at
              ) VALUES ('device-1', 'sha256-device-1', 'paired', 'now', 'now')",
-            [],
-        ).unwrap();
+                [],
+            )
+            .unwrap();
     }
 
     #[test]
@@ -603,64 +628,141 @@ mod tests {
         );
         assert_eq!(store.generation_file_count(&generation).unwrap(), 0);
     }
-    
+
     #[test]
     fn sync_job_requires_the_current_active_catalog_revision() {
         let mut store = StateStore::in_memory().unwrap();
         insert_test_device(&store);
-        let generation = store.persist_scan_generation(
-            "/music", "start", "finish", &outcome(&["song.flac"], vec![])
-        ).unwrap();
+        let generation = store
+            .persist_scan_generation(
+                "/music",
+                "start",
+                "finish",
+                &outcome(&["song.flac"], vec![]),
+            )
+            .unwrap();
         let result = store.create_sync_job(
-            "device-1", "/music", "stale-generation", "sync-1", "created", true
+            "device-1",
+            "/music",
+            "stale-generation",
+            "sync-1",
+            "created",
+            true,
         );
-        assert!(matches!(result, Err(StoreError::CatalogRevisionNotActive { .. })));
+        assert!(matches!(
+            result,
+            Err(StoreError::CatalogRevisionNotActive { .. })
+        ));
         assert_eq!(count(&store, "SELECT COUNT(*) FROM sync_jobs"), 0);
-        assert_eq!(store.active_generation_id("/music").unwrap().as_deref(), Some(generation.as_str()));
+        assert_eq!(
+            store.active_generation_id("/music").unwrap().as_deref(),
+            Some(generation.as_str())
+        );
     }
 
     #[test]
     fn sync_job_and_operation_follow_durable_lifecycle() {
         let mut store = StateStore::in_memory().unwrap();
         insert_test_device(&store);
-        let generation = store.persist_scan_generation(
-            "/music", "start", "finish", &outcome(&["song.flac"], vec![])
-        ).unwrap();
-        let handle = store.create_sync_job(
-            "device-1", "/music", &generation, "sync-idempotency-1", "created", true
-        ).unwrap();
+        let generation = store
+            .persist_scan_generation(
+                "/music",
+                "start",
+                "finish",
+                &outcome(&["song.flac"], vec![]),
+            )
+            .unwrap();
+        let handle = store
+            .create_sync_job(
+                "device-1",
+                "/music",
+                &generation,
+                "sync-idempotency-1",
+                "created",
+                true,
+            )
+            .unwrap();
 
-        assert_eq!(store.sync_job_status(&handle.job_id).unwrap().as_deref(), Some("planning"));
-        assert_eq!(store.sync_operation_status(&handle.operation_id).unwrap().as_deref(), Some("prepared"));
+        assert_eq!(
+            store.sync_job_status(&handle.job_id).unwrap().as_deref(),
+            Some("planning")
+        );
+        assert_eq!(
+            store
+                .sync_operation_status(&handle.operation_id)
+                .unwrap()
+                .as_deref(),
+            Some("prepared")
+        );
         store.start_sync_job(&handle, "started").unwrap();
-        assert_eq!(store.sync_job_status(&handle.job_id).unwrap().as_deref(), Some("running"));
-        assert_eq!(store.sync_operation_status(&handle.operation_id).unwrap().as_deref(), Some("started"));
+        assert_eq!(
+            store.sync_job_status(&handle.job_id).unwrap().as_deref(),
+            Some("running")
+        );
+        assert_eq!(
+            store
+                .sync_operation_status(&handle.operation_id)
+                .unwrap()
+                .as_deref(),
+            Some("started")
+        );
 
-        store.finish_sync_job(
-            &handle,
-            SyncJobDisposition::Completed,
-            "completed",
-            r#"{"authority":"rustunes","verified":true}"#,
-            None,
-        ).unwrap();
-        assert_eq!(store.sync_job_status(&handle.job_id).unwrap().as_deref(), Some("completed"));
-        assert_eq!(store.sync_operation_status(&handle.operation_id).unwrap().as_deref(), Some("verified"));
+        store
+            .finish_sync_job(
+                &handle,
+                SyncJobDisposition::Completed,
+                "completed",
+                r#"{"authority":"rustunes","verified":true}"#,
+                None,
+            )
+            .unwrap();
+        assert_eq!(
+            store.sync_job_status(&handle.job_id).unwrap().as_deref(),
+            Some("completed")
+        );
+        assert_eq!(
+            store
+                .sync_operation_status(&handle.operation_id)
+                .unwrap()
+                .as_deref(),
+            Some("verified")
+        );
     }
 
     #[test]
     fn duplicate_sync_idempotency_key_is_rejected() {
         let mut store = StateStore::in_memory().unwrap();
         insert_test_device(&store);
-        let generation = store.persist_scan_generation(
-            "/music", "start", "finish", &outcome(&["song.flac"], vec![])
-        ).unwrap();
-        store.create_sync_job(
-            "device-1", "/music", &generation, "same-key", "created", false
-        ).unwrap();
-        assert!(store.create_sync_job(
-            "device-1", "/music", &generation, "same-key", "created", false
-        ).is_err());
+        let generation = store
+            .persist_scan_generation(
+                "/music",
+                "start",
+                "finish",
+                &outcome(&["song.flac"], vec![]),
+            )
+            .unwrap();
+        store
+            .create_sync_job(
+                "device-1",
+                "/music",
+                &generation,
+                "same-key",
+                "created",
+                false,
+            )
+            .unwrap();
+        assert!(
+            store
+                .create_sync_job(
+                    "device-1",
+                    "/music",
+                    &generation,
+                    "same-key",
+                    "created",
+                    false
+                )
+                .is_err()
+        );
         assert_eq!(count(&store, "SELECT COUNT(*) FROM sync_jobs"), 1);
     }
-
 }
