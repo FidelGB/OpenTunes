@@ -1298,6 +1298,7 @@ dependencies = [
  "axum",
  "device-manager",
  "library-scanner",
+ "playlist-engine",
  "serde",
  "serde_json",
  "state-store",

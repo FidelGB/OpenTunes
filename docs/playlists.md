@@ -12,8 +12,23 @@ OpenTunes parses local .m3u and .m3u8 files as UTF-8. The parser is deliberately
 - Ignores ordinary M3U comments and accepts an empty playlist.
 - Decodes both formats strictly as UTF-8. It does not guess legacy code pages.
 
-The parser returns normalized root-relative paths; it does not check whether a path exists or resolve it to a catalog track. That is a separate import/reconciliation step. A parsed playlist is not yet eligible for mirror application: persistence, catalog resolution, unresolved-entry conflicts, and device-side playlist operations remain unimplemented and require separate validation.
+The parser returns normalized root-relative paths; it does not check whether a path exists or resolve it to a catalog track. The server import endpoint persists a successfully parsed snapshot in SQLite and resolves entries only by exact root-scoped catalog path. Unresolved entries are retained with `missing` status. An invalid parse never replaces the last successful snapshot. A playlist with unresolved entries is not eligible for exact mirror application; device-side playlist operations remain unimplemented and require separate validation.
 
 ## Library API
 
 The playlist-engine crate exposes parse_playlist(bytes, format, playlist_relative_path). The playlist path itself must be relative to the configured music root. The parser never opens referenced paths or modifies source files.
+
+
+## Import API
+
+Send `POST /api/playlists/import` with JSON body:
+
+```json
+{ "relative_path": "Playlists/Favorites.m3u8" }
+```
+
+The path must be relative to `OPENTUNES_MUSIC_DIR`, use only normal path components, and resolve to a file within the configured root (symlinks escaping the root are rejected). The server reads the source file without modifying it, parses it completely, and then atomically replaces that playlist's persisted entries. Existing playlist identity is retained on re-import.
+
+The response reports total, resolved, and missing entry counts. Resolution is exact by root-relative path against the latest reconciled catalog; it does not guess by title or metadata. Duplicate entries and EXTINF title/duration metadata are preserved. The source fingerprint is a stable FNV-1a value used only for change detection, not cryptographic verification.
+
+Invalid files and parse errors return an error without changing the previous successful import. Importing a playlist does not write to an iPhone or make it eligible for mirror application.

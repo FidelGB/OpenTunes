@@ -1,4 +1,4 @@
-//! HTTP API for library scanning, device registration, and USB pairing.
+//! HTTP API for library scanning, device registration, USB pairing, and playlist import.
 //!
 //! The API binds to loopback by default. Exposing it beyond the host requires
 //! an authenticated reverse proxy; pairing endpoints must not be published
@@ -32,11 +32,13 @@ use tokio::{net::TcpListener, sync::Mutex, task::spawn_blocking};
 use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
 
+mod playlist_api;
+
 #[derive(Clone)]
-struct AppState {
-    store: Arc<Mutex<StateStore>>,
+pub(crate) struct AppState {
+    pub(crate) store: Arc<Mutex<StateStore>>,
     pairing: UsbPairingConfig,
-    music_root: Option<PathBuf>,
+    pub(crate) music_root: Option<PathBuf>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -108,6 +110,7 @@ async fn main() -> AnyResult<()> {
         .route("/api/devices/pair", post(pair_device))
         .route("/api/library", get(library_status))
         .route("/api/library/scan", post(scan_library))
+        .route("/api/playlists/import", post(playlist_api::import_playlist))
         .with_state(state);
 
     let listener = TcpListener::bind(bind)
