@@ -135,7 +135,6 @@ impl StateStore {
     }
 }
 
-
 /// Public read model for an imported playlist.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlaylistRecord {
@@ -209,7 +208,9 @@ impl StateStore {
     /// entries remain visible and are never guessed from their text metadata.
     pub fn get_playlist(&self, playlist_id: &str) -> Result<Option<PlaylistDetail>, StoreError> {
         let sql = format!("{PLAYLIST_SELECT} WHERE p.id = ?1 GROUP BY p.id");
-        let playlist = self.connection.query_row(&sql, [playlist_id], playlist_from_row)
+        let playlist = self
+            .connection
+            .query_row(&sql, [playlist_id], playlist_from_row)
             .optional()?;
         let Some(playlist) = playlist else {
             return Ok(None);
@@ -412,8 +413,9 @@ mod tests {
     #[test]
     fn playlist_read_models_return_counts_and_ordered_catalog_metadata() {
         let mut store = seeded_store();
-        let summary = store.import_playlist(
-            "/music",
+        let summary = store
+            .import_playlist(
+                "/music",
             "Favorites",
             "Playlists/Favorites.m3u8",
             "m3u8",
@@ -438,8 +440,9 @@ mod tests {
                     duration_seconds: None,
                 },
             ],
-            "5",
-        ).unwrap();
+                "5",
+            )
+            .unwrap();
 
         let playlists = store.list_playlists().unwrap();
         assert_eq!(playlists.len(), 1);
@@ -454,7 +457,10 @@ mod tests {
         assert_eq!(detail.entries[0].position, 0);
         assert_eq!(detail.entries[0].track_id.as_deref(), Some("track-1"));
         assert_eq!(detail.entries[0].track_title.as_deref(), Some("Song"));
-        assert_eq!(detail.entries[0].display_title.as_deref(), Some("EXTINF title"));
+        assert_eq!(
+            detail.entries[0].display_title.as_deref(),
+            Some("EXTINF title")
+        );
         assert_eq!(detail.entries[0].duration_seconds, Some(240));
         assert_eq!(detail.entries[1].resolution_status, "missing");
         assert_eq!(detail.entries[1].track_id, None);
@@ -466,5 +472,4 @@ mod tests {
         let store = seeded_store();
         assert!(store.get_playlist("does-not-exist").unwrap().is_none());
     }
-
 }
