@@ -6,7 +6,7 @@ use idevice::{
     IdeviceError, IdeviceService,
     lockdown::LockdownClient,
     provider::IdeviceProvider,
-    usbmuxd::{Connection, UsbmuxdAddr, UsbmuxdConnection},
+    usbmuxd::{Connection, UsbmuxdAddr},
 };
 use thiserror::Error;
 use uuid::Uuid;
@@ -43,6 +43,8 @@ pub enum UsbPairingError {
     #[error("unlock the iPhone with its passcode before pairing")]
     PasscodeRequired,
     #[error(transparent)]
+    SocketAddress(#[from] std::net::AddrParseError),
+    #[error(transparent)]
     Idevice(#[from] IdeviceError),
 }
 
@@ -58,14 +60,15 @@ pub async fn pair_usb_device(
 ) -> Result<UsbPairingResult, UsbPairingError> {
     let host_id = canonical_host_id(&config.host_id)?;
 
-    let mut mux = UsbmuxdConnection::default().await?;
+    let address = UsbmuxdAddr::from_env_var()?;
+    let mut mux = address.connect(0).await?;
     let device = mux.get_device(udid).await?;
     if device.connection_type != Connection::Usb {
         return Err(UsbPairingError::DeviceNotConnectedOverUsb);
     }
 
     let system_buid = mux.get_buid().await?;
-    let provider = device.to_provider(UsbmuxdAddr::default(), "opentunes-pairing");
+    let provider = device.to_provider(address, "opentunes-pairing");
     let mut lockdown = LockdownClient::connect(&provider).await?;
 
     let mut pairing = lockdown
