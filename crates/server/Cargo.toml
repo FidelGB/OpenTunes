@@ -9,6 +9,7 @@ repository.workspace = true
 anyhow.workspace = true
 axum.workspace = true
 device-manager = { path = "../device-manager" }
+library-scanner = { path = "../library-scanner" }
 serde.workspace = true
 serde_json.workspace = true
 state-store = { path = "../state-store" }
