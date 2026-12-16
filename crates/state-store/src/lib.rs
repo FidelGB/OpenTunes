@@ -1,9 +1,6 @@
 //! SQLite-backed durable state. Migrations are applied transactionally.
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
-use std::{
-    path::Path,
-    time::UNIX_EPOCH,
-};
+use std::{path::Path, time::UNIX_EPOCH};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -170,7 +167,9 @@ impl StateStore {
                     file.metadata.album,
                     file.metadata.track_number,
                     file.metadata.disc_number,
-                    file.metadata.duration_ms.and_then(|value| i64::try_from(value).ok()),
+                    file.metadata
+                        .duration_ms
+                        .and_then(|value| i64::try_from(value).ok()),
                     file.metadata.audio_fingerprint_sha256,
                 ])?;
             }
@@ -357,8 +356,14 @@ mod tests {
             .persist_scan_generation("/music", "start-1", "finish-1", &complete)
             .unwrap();
 
-        assert_eq!(store.generation_status(&first).unwrap().as_deref(), Some("completed"));
-        assert_eq!(store.active_generation_id("/music").unwrap().as_deref(), Some(first.as_str()));
+        assert_eq!(
+            store.generation_status(&first).unwrap().as_deref(),
+            Some("completed")
+        );
+        assert_eq!(
+            store.active_generation_id("/music").unwrap().as_deref(),
+            Some(first.as_str())
+        );
         assert_eq!(store.generation_file_count(&first).unwrap(), 1);
         assert_eq!(store.generation_issue_count(&first).unwrap(), 0);
     }
@@ -367,7 +372,12 @@ mod tests {
     fn incomplete_generation_is_retained_without_replacing_active_snapshot() {
         let mut store = StateStore::in_memory().unwrap();
         let first = store
-            .persist_scan_generation("/music", "start-1", "finish-1", &outcome(&["keep.flac"], vec![]))
+            .persist_scan_generation(
+                "/music",
+                "start-1",
+                "finish-1",
+                &outcome(&["keep.flac"], vec![]),
+            )
             .unwrap();
 
         let partial = outcome(
@@ -381,10 +391,16 @@ mod tests {
             .persist_scan_generation("/music", "start-2", "finish-2", &partial)
             .unwrap();
 
-        assert_eq!(store.generation_status(&failed).unwrap().as_deref(), Some("failed"));
+        assert_eq!(
+            store.generation_status(&failed).unwrap().as_deref(),
+            Some("failed")
+        );
         assert_eq!(store.generation_file_count(&failed).unwrap(), 1);
         assert_eq!(store.generation_issue_count(&failed).unwrap(), 1);
-        assert_eq!(store.active_generation_id("/music").unwrap().as_deref(), Some(first.as_str()));
+        assert_eq!(
+            store.active_generation_id("/music").unwrap().as_deref(),
+            Some(first.as_str())
+        );
     }
 
     #[test]
@@ -395,8 +411,14 @@ mod tests {
             .persist_scan_generation("/empty", "start", "finish", &empty)
             .unwrap();
 
-        assert_eq!(store.generation_status(&generation).unwrap().as_deref(), Some("completed"));
-        assert_eq!(store.active_generation_id("/empty").unwrap().as_deref(), Some(generation.as_str()));
+        assert_eq!(
+            store.generation_status(&generation).unwrap().as_deref(),
+            Some("completed")
+        );
+        assert_eq!(
+            store.active_generation_id("/empty").unwrap().as_deref(),
+            Some(generation.as_str())
+        );
         assert_eq!(store.generation_file_count(&generation).unwrap(), 0);
     }
 }
