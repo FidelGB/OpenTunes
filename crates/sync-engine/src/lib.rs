@@ -87,7 +87,9 @@ pub async fn synchronize(
     let sync = match adapter.sync(request).await {
         Ok(result) => result,
         Err(error) => {
-            let message = format!("{error:#}");
+            // Keep transport identifiers and other upstream details out of the
+            // durable ledger. The caller still receives the original error.
+            let message = "rustunes sync failed; journal recovery may be required";
             let evidence = serde_json::json!({
                 "authority": "rustunes",
                 "state": "failed",
