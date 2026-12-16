@@ -4,7 +4,9 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+
 [dependencies]
+anyhow.workspace = true
 opentunes-core = { path = "../opentunes-core" }
-thiserror.workspace = true
+rustunes-adapter = { path = "../rustunes-adapter" }
 tokio.workspace = true
