@@ -69,3 +69,23 @@ The project is in bootstrap. Focused contributions, design discussions, and repr
 ## License
 
 No license has been selected. Until one is added, normal copyright restrictions apply.
+
+
+## Local server API
+
+The initial server API can be started with:
+
+```sh
+OPENTUNES_DATA_DIR=./data cargo run -p opentunes-server
+```
+
+It listens on `127.0.0.1:8787` by default. Check `GET /health`, list
+registered devices with `GET /api/devices`, and pair one explicitly selected
+USB-connected iPhone with `POST /api/devices/pair` and JSON body
+`{"udid":"<device-udid>"}`.
+
+Keep the data directory persistent: it contains both the SQLite state and the
+installation-wide host UUID. Do not expose the API directly to an untrusted
+network; use an authenticated reverse proxy before changing `OPENTUNES_BIND`
+to a non-loopback address. USB pairing also requires access to the host
+usbmuxd socket and approval on the iPhone.
