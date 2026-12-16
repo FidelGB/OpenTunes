@@ -273,6 +273,30 @@ async fn scan_library(State(state): State<AppState>) -> std::result::Result<Json
                 error.to_string(),
             )
         })?;
+    // Only a complete, active generation may change the normalized catalog.
+    // Reconciliation is transactional and preserves stable entity identities.
+    let reconciliation = if complete {
+        let summary = store
+            .reconcile_active_generation(&root_key, &generation_id, &timestamp())
+            .map_err(|error| {
+                ApiError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "catalog_reconciliation_failed",
+                    error.to_string(),
+                )
+            })?;
+        Some(json!({
+            "files_seen": summary.files_seen,
+            "artists_created": summary.artists_created,
+            "albums_created": summary.albums_created,
+            "tracks_created": summary.tracks_created,
+            "tracks_reused": summary.tracks_reused,
+            "files_removed": summary.files_removed,
+            "tracks_marked_missing": summary.tracks_marked_missing
+        }))
+    } else {
+        None
+    };
     let active_generation_id = store.active_generation_id(&root_key).map_err(|error| {
         ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -290,7 +314,8 @@ async fn scan_library(State(state): State<AppState>) -> std::result::Result<Json
         "issue_count": issue_count,
         "issues": issues,
         "active_generation_id": active_generation_id,
-        "promoted": complete
+        "promoted": complete,
+        "reconciliation": reconciliation
     })))
 }
 
@@ -512,6 +537,8 @@ mod tests {
         assert_eq!(response.0["complete"], true);
         assert_eq!(response.0["file_count"], 0);
         assert_eq!(response.0["promoted"], true);
+        assert_eq!(response.0["reconciliation"]["files_seen"], 0);
+        assert_eq!(response.0["reconciliation"]["tracks_created"], 0);
 
         let root_key = fs::canonicalize(&root)
             .unwrap()
