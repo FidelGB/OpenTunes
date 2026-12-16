@@ -1666,6 +1666,7 @@ dependencies = [
  "anyhow",
  "opentunes-core",
  "rustunes",
+ "serde_json",
  "thiserror",
  "tokio",
 ]
