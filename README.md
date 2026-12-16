@@ -4,7 +4,7 @@
 
 OpenTunes is an early-stage, Docker-first project designed to synchronize a Linux-hosted music library with one or more iPhones. It prioritizes safe reconciliation, stable catalog identity, and independent per-device state.
 
-> **Status: architecture and bootstrap.** Synchronization is not yet implemented or validated on a physical iPhone. Do not use this project to manage a production music library yet.
+> **Status: early implementation.** Library scanning, durable scan generations, device identity, USB pairing, and the first HTTP API are implemented. End-to-end synchronization is not yet validated on a physical iPhone. Do not use this project to manage a production music library yet.
 
 ## Goals
 
@@ -33,6 +33,7 @@ Rust, Tokio, Axum, and SQLite form the service foundation. The design reuses `ru
 - [Domain model](docs/DOMAIN_MODEL.md)
 - [Upstream integration](docs/UPSTREAM_INTEGRATION.md)
 - [Development and validation](docs/DEVELOPMENT.md)
+- [Library scanning API](docs/library-scanning.md)
 
 ## Development status
 
@@ -40,23 +41,25 @@ Rust, Tokio, Axum, and SQLite form the service foundation. The design reuses `ru
 |---|---|
 | Product goals and safety requirements | Documented |
 | Domain model | Initial design |
-| Rust workspace | Bootstrap |
-| SQLite migrations | Initial schema and transactional migration |
-| Scanner and watcher | Not implemented |
-| rustunes integration | v0.4.0 pinned; typed adapter scaffolded, build/device test pending |
-| USB pairing and Wi-Fi sync | Not validated |
+| Rust workspace | Implemented |
+| SQLite migrations and scan generations | Implemented |
+| Read-only recursive scanner and metadata fingerprints | Implemented |
+| HTTP health, device listing, USB pairing, library status and scan endpoints | Implemented; hardware pairing not validated |
+| Catalog entities and full reconciliation | In progress |
+| rustunes integration | v0.4.0 pinned; typed adapter and durable coordinator scaffolded |
+| End-to-end USB/Wi-Fi sync | Not validated |
 | M3U/M3U8 synchronization | Not implemented |
-| Multi-device recovery | Not implemented |
+| Multi-device recovery | Not validated |
 | Docker images / ARM64 | Not validated |
 
 ## Milestones
 
 1. Validate upstream integration, x86_64/ARM64 builds, and a real iPhone transfer.
-2. Implement catalog scanner, fingerprints, SQLite, watcher, and entity relationships.
-3. Implement per-device pairing/state, Wi-Fi discovery, serialized sync, and recovery.
-4. Implement M3U/M3U8 parsing and validate playlist create/update/reorder/delete on hardware.
-5. Add Axum API, scheduler, observability, and dashboard.
-6. Publish reproducible multi-architecture Docker images.
+2. Complete catalog reconciliation, entity relationships, playlist parsing, and source-change planning.
+3. Connect the HTTP API to safe catalog scans and device-specific preflight plans.
+4. Implement and validate per-device USB pairing, Wi-Fi discovery, serialized sync, and recovery.
+5. Validate M3U/M3U8 playlist create/update/reorder/delete on hardware.
+6. Add scheduler, observability, dashboard, and reproducible multi-architecture Docker images.
 
 ## Operational caveat
 
@@ -64,28 +67,30 @@ Do not mix OpenTunes with Finder, Apple Devices, or another computer-based sync 
 
 ## Contributing
 
-The project is in bootstrap. Focused contributions, design discussions, and reproducible device tests are welcome.
+The project is in early implementation. Focused contributions, design discussions, and reproducible device tests are welcome.
 
 ## License
 
 No license has been selected. Until one is added, normal copyright restrictions apply.
 
-
 ## Local server API
 
-The initial server API can be started with:
+Start the service with a persistent data directory and a read-only music mount:
 
 ```sh
-OPENTUNES_DATA_DIR=./data cargo run -p opentunes-server
+OPENTUNES_DATA_DIR=./data \
+OPENTUNES_MUSIC_DIR=/path/to/music \
+cargo run -p opentunes-server
 ```
 
-It listens on `127.0.0.1:8787` by default. Check `GET /health`, list
-registered devices with `GET /api/devices`, and pair one explicitly selected
-USB-connected iPhone with `POST /api/devices/pair` and JSON body
-`{"udid":"<device-udid>"}`.
+It listens on `127.0.0.1:8787` by default.
 
-Keep the data directory persistent: it contains both the SQLite state and the
-installation-wide host UUID. Do not expose the API directly to an untrusted
-network; use an authenticated reverse proxy before changing `OPENTUNES_BIND`
-to a non-loopback address. USB pairing also requires access to the host
-usbmuxd socket and approval on the iPhone.
+- `GET /health`: process health.
+- `GET /api/devices`: registered devices.
+- `POST /api/devices/pair`: pair one explicitly selected USB-connected iPhone; JSON body `{"udid":"<device-udid>"}`.
+- `GET /api/library`: configured root and active complete scan generation.
+- `POST /api/library/scan`: scan the configured library, extract metadata/fingerprints, and persist a scan generation.
+
+The scanner requires `ffprobe` and `ffmpeg` on `PATH`. A complete scan is promoted atomically. An incomplete scan is retained for diagnostics but never replaces the active generation. A missing or unavailable root returns an error and cannot create a deletion snapshot.
+
+Keep the data directory persistent: it contains SQLite state and the installation-wide host UUID. Mount source music read-only. Do not expose the API directly to an untrusted network; use an authenticated reverse proxy before changing `OPENTUNES_BIND` to a non-loopback address. USB pairing also requires access to the host usbmuxd socket and approval on the iPhone.
