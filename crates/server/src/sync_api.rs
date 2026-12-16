@@ -72,10 +72,8 @@ pub(crate) async fn inspect_device_readiness(
         &canonical_data_dir.join("device-locks"),
         &canonical_data_dir,
     )?;
-    let readiness_root = create_private_dir(
-        &canonical_data_dir.join("readiness"),
-        &canonical_data_dir,
-    )?;
+    let readiness_root =
+        create_private_dir(&canonical_data_dir.join("readiness"), &canonical_data_dir)?;
     let device_trace_root =
         create_private_dir(&readiness_root.join(&device.id), &canonical_data_dir)?;
     // rustunes creates this directory itself and requires it not to exist yet.
