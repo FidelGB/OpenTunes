@@ -4,8 +4,10 @@
 //! Callers must never infer removals from an incomplete outcome.
 
 mod media;
+mod metadata_scan;
 
 pub use media::{AudioMetadata, MetadataError, probe_file};
+pub use metadata_scan::{MetadataScanOutcome, ScannedAudioFile, scan_with_metadata};
 
 use std::{
     fs, io,
