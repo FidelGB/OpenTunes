@@ -622,4 +622,94 @@ mod tests {
         let store = seeded_store();
         assert!(store.get_playlist("does-not-exist").unwrap().is_none());
     }
+
+    #[test]
+    fn native_playlist_create_update_and_delete_are_catalog_only() {
+        let mut store = seeded_store();
+        let created = store
+            .create_native_playlist(
+                "Road Trip",
+                &["track-1".to_owned(), "track-1".to_owned()],
+                "10",
+            )
+            .unwrap();
+        assert_eq!(created.playlist.name, "Road Trip");
+        assert_eq!(created.playlist.source_relative_path, None);
+        assert_eq!(created.entries.len(), 2);
+        assert_eq!(created.entries[0].track_id.as_deref(), Some("track-1"));
+        assert_eq!(created.entries[1].position, 1);
+
+        let updated = store
+            .update_native_playlist(
+                &created.playlist.id,
+                Some("Commute"),
+                Some(&[]),
+                "11",
+            )
+            .unwrap();
+        assert_eq!(updated.playlist.name, "Commute");
+        assert!(updated.entries.is_empty());
+
+        store.delete_native_playlist(&created.playlist.id).unwrap();
+        assert!(store.get_playlist(&created.playlist.id).unwrap().is_none());
+        let track_count: i64 = store.connection.query_row(
+            "SELECT COUNT(*) FROM tracks WHERE id='track-1'",
+            [],
+            |row| row.get(0),
+        ).unwrap();
+        let file_count: i64 = store.connection.query_row(
+            "SELECT COUNT(*) FROM track_files WHERE id='file-1'",
+            [],
+            |row| row.get(0),
+        ).unwrap();
+        assert_eq!(track_count, 1);
+        assert_eq!(file_count, 1);
+    }
+
+    #[test]
+    fn invalid_native_playlist_update_rolls_back_name_and_entries() {
+        let mut store = seeded_store();
+        let created = store
+            .create_native_playlist("Original", &["track-1".to_owned()], "10")
+            .unwrap();
+        let result = store.update_native_playlist(
+            &created.playlist.id,
+            Some("Must not persist"),
+            Some(&["missing-track".to_owned()]),
+            "11",
+        );
+        assert!(matches!(
+            result,
+            Err(StoreError::PlaylistTrackNotAvailable { .. })
+        ));
+        let after = store.get_playlist(&created.playlist.id).unwrap().unwrap();
+        assert_eq!(after.playlist.name, "Original");
+        assert_eq!(after.entries.len(), 1);
+        assert_eq!(after.entries[0].track_id.as_deref(), Some("track-1"));
+    }
+
+    #[test]
+    fn imported_playlists_cannot_be_mutated_or_deleted_by_native_api() {
+        let mut store = seeded_store();
+        let imported = store
+            .import_playlist(
+                "/music",
+                "Imported",
+                "Playlists/Imported.m3u8",
+                "m3u8",
+                "fnv1a64:test",
+                &[],
+                "10",
+            )
+            .unwrap();
+        assert!(matches!(
+            store.update_native_playlist(&imported.id, Some("Changed"), None, "11"),
+            Err(StoreError::PlaylistReadOnly { .. })
+        ));
+        assert!(matches!(
+            store.delete_native_playlist(&imported.id),
+            Err(StoreError::PlaylistReadOnly { .. })
+        ));
+        assert!(store.get_playlist(&imported.id).unwrap().is_some());
+    }
 }
