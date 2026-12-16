@@ -13,7 +13,6 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use state_store::{PlaylistDetail, PlaylistRecord, PlaylistTrackRecord, StoreError};
-use std::fmt::Display;
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct CreateNativePlaylistRequest {
