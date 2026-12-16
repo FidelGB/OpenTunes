@@ -204,6 +204,6 @@ mod tests {
         assert_eq!(validate_name("  Favorites  ").unwrap(), "Favorites");
         assert!(validate_name("  ").is_err());
         assert!(validate_name(&"x".repeat(201)).is_err());
-        assert!(validate_name("bad\\nname").is_err());
+        assert!(validate_name("bad\nname").is_err());
     }
 }
