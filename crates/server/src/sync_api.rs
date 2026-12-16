@@ -110,8 +110,10 @@ pub(crate) async fn preview_sync(
     let sync_root = create_private_dir(&canonical_data_dir.join("sync"), &canonical_data_dir)?;
     let canonical_device_state =
         create_private_dir(&sync_root.join(&device.id), &canonical_data_dir)?;
-    let canonical_device_locks =
-        create_private_dir(&canonical_data_dir.join("device-locks"), &canonical_data_dir)?;
+    let canonical_device_locks = create_private_dir(
+        &canonical_data_dir.join("device-locks"),
+        &canonical_data_dir,
+    )?;
 
     let adapter = RustunesAdapter::new(AdapterConfig {
         device_identifier: Some(udid),
