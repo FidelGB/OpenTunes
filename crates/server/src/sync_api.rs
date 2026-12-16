@@ -13,6 +13,7 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
 };
+use tokio::sync::Mutex as AsyncMutex;
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct SyncPreviewRequest {
@@ -131,6 +132,12 @@ pub(crate) async fn preview_sync(
             error.to_string(),
         )
     })?;
+
+    // Engine contains transport/session state that is Send but not necessarily
+    // Sync. A Tokio mutex makes the handler future Send without sharing the
+    // adapter concurrently; the global writer lease serializes actual runs.
+    let adapter = AsyncMutex::new(adapter);
+    let adapter = adapter.lock().await;
 
     let selection = SelectionOptions::default();
     let sync_request = SyncRequest {
