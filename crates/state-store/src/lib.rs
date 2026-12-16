@@ -175,6 +175,21 @@ impl StateStore {
             })
     }
 
+    /// Return registered devices in stable creation order without exposing transport identifiers.
+    pub fn list_devices(&self) -> Result<Vec<DeviceRecord>, StoreError> {
+        let mut statement = self.connection.prepare(
+            "SELECT id, display_name, hardware_identifier_hash, pairing_state,
+                    last_seen_at, created_at, updated_at
+             FROM devices ORDER BY created_at, id",
+        )?;
+        let rows = statement.query_map([], device_from_row)?;
+        let mut devices = Vec::new();
+        for row in rows {
+            devices.push(row?);
+        }
+        Ok(devices)
+    }
+
     pub fn device_by_id(&self, device_id: &str) -> Result<Option<DeviceRecord>, StoreError> {
         Ok(self
             .connection

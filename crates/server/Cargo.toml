@@ -4,8 +4,15 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+
 [dependencies]
 anyhow.workspace = true
+axum.workspace = true
+device-manager = { path = "../device-manager" }
+serde.workspace = true
+serde_json.workspace = true
+state-store = { path = "../state-store" }
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+uuid.workspace = true
