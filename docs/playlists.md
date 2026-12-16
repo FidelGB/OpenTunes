@@ -18,7 +18,6 @@ The parser returns normalized root-relative paths; it does not check whether a p
 
 The playlist-engine crate exposes parse_playlist(bytes, format, playlist_relative_path). The playlist path itself must be relative to the configured music root. The parser never opens referenced paths or modifies source files.
 
-
 ## Import API
 
 Send `POST /api/playlists/import` with JSON body:
@@ -32,7 +31,6 @@ The path must be relative to `OPENTUNES_MUSIC_DIR`, use only normal path compone
 The response reports total, resolved, and missing entry counts. Resolution is exact by root-relative path against the latest reconciled catalog; it does not guess by title or metadata. Duplicate entries and EXTINF title/duration metadata are preserved. The source fingerprint is a stable FNV-1a value used only for change detection, not cryptographic verification.
 
 Invalid files and parse errors return an error without changing the previous successful import. Importing a playlist does not write to an iPhone or make it eligible for mirror application.
-
 
 ## Playlist read API
 
@@ -87,4 +85,3 @@ DELETE /api/playlists/{playlist_id}
 Deletion removes only the playlist row and its cascading entry rows. It never deletes catalog tracks, indexed file records, or source media. Attempting to edit or delete a file-backed import returns `409 playlist_read_only`. Unknown IDs return `404 playlist_not_found`; unavailable track IDs return `422 track_not_available`.
 
 These endpoints only manage the local OpenTunes catalog. They do not write M3U/M3U8 files, alter source music, or synchronize anything to an iPhone. Device-side playlist sync remains a separate, unimplemented workflow.
-
