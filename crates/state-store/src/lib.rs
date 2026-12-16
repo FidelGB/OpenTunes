@@ -1,6 +1,6 @@
 //! SQLite-backed durable state. Migrations are applied transactionally.
-use std::path::Path;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
+use std::path::Path;
 use thiserror::Error;
 
 pub const SCHEMA_VERSION: u32 = 1;
@@ -49,7 +49,10 @@ impl StateStore {
     fn migrate(connection: &mut Connection) -> Result<(), StoreError> {
         let found: u32 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
         if found > SCHEMA_VERSION {
-            return Err(StoreError::NewerSchema { found, supported: SCHEMA_VERSION });
+            return Err(StoreError::NewerSchema {
+                found,
+                supported: SCHEMA_VERSION,
+            });
         }
         if found == 0 {
             let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -61,18 +64,27 @@ impl StateStore {
     }
 
     pub fn schema_version(&self) -> Result<u32, StoreError> {
-        Ok(self.connection.pragma_query_value(None, "user_version", |row| row.get(0))?)
+        Ok(self
+            .connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))?)
     }
 
     pub fn table_exists(&self, name: &str) -> Result<bool, StoreError> {
-        Ok(self.connection.query_row(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1",
-            [name], |_| Ok(()),
-        ).optional()?.is_some())
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1",
+                [name],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some())
     }
 
     pub fn foreign_keys_enabled(&self) -> Result<bool, StoreError> {
-        Ok(self.connection.pragma_query_value(None, "foreign_keys", |row| row.get::<_, bool>(0))?)
+        Ok(self
+            .connection
+            .pragma_query_value(None, "foreign_keys", |row| row.get::<_, bool>(0))?)
     }
 }
 
@@ -84,8 +96,16 @@ mod tests {
     fn initial_migration_creates_catalog_and_sync_tables() {
         let store = StateStore::in_memory().expect("store should open");
         assert_eq!(store.schema_version().unwrap(), SCHEMA_VERSION);
-        for table in ["artists", "albums", "tracks", "playlists", "devices",
-                      "device_entity_map", "sync_jobs", "sync_operations"] {
+        for table in [
+            "artists",
+            "albums",
+            "tracks",
+            "playlists",
+            "devices",
+            "device_entity_map",
+            "sync_jobs",
+            "sync_operations",
+        ] {
             assert!(store.table_exists(table).unwrap(), "missing {table}");
         }
         assert!(store.foreign_keys_enabled().unwrap());

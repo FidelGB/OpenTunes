@@ -9,11 +9,21 @@ use uuid::Uuid;
 pub struct EntityId(Uuid);
 
 impl EntityId {
-    pub fn new() -> Self { Self(Uuid::new_v4()) }
-    pub const fn from_uuid(value: Uuid) -> Self { Self(value) }
-    pub const fn as_uuid(&self) -> &Uuid { &self.0 }
+    pub fn new() -> Self {
+        Self(Uuid::new_v4())
+    }
+    pub const fn from_uuid(value: Uuid) -> Self {
+        Self(value)
+    }
+    pub const fn as_uuid(&self) -> &Uuid {
+        &self.0
+    }
 }
-impl Default for EntityId { fn default() -> Self { Self::new() } }
+impl Default for EntityId {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct DeviceId(pub Uuid);
@@ -34,7 +44,15 @@ pub struct ArtistCredit {
     pub role: ArtistCreditRole,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ArtistCreditRole { Primary, Featured, VariousArtists, Conductor, Performer, Remixer, Other }
+pub enum ArtistCreditRole {
+    Primary,
+    Featured,
+    VariousArtists,
+    Conductor,
+    Performer,
+    Remixer,
+    Other,
+}
 /// Album and track credits are intentionally different domain types.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AlbumArtistCredit(pub ArtistCredit);
@@ -45,11 +63,17 @@ pub struct TrackArtistCredit(pub ArtistCredit);
 mod tests {
     use super::*;
     #[test]
-    fn entity_ids_are_unique() { assert_ne!(EntityId::new(), EntityId::new()); }
+    fn entity_ids_are_unique() {
+        assert_ne!(EntityId::new(), EntityId::new());
+    }
     #[test]
     fn credit_roles_have_distinct_types() {
-        let credit = ArtistCredit { artist_id: ArtistId(EntityId::new()), position: 0,
-            credited_as: None, role: ArtistCreditRole::Primary };
+        let credit = ArtistCredit {
+            artist_id: ArtistId(EntityId::new()),
+            position: 0,
+            credited_as: None,
+            role: ArtistCreditRole::Primary,
+        };
         let _: AlbumArtistCredit = AlbumArtistCredit(credit.clone());
         let _: TrackArtistCredit = TrackArtistCredit(credit);
     }
