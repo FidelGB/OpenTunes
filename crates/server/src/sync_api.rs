@@ -107,30 +107,11 @@ pub(crate) async fn preview_sync(
         .unwrap_or_else(|| PathBuf::from("./data"));
     fs::create_dir_all(&data_dir).map_err(internal_error)?;
     let canonical_data_dir = fs::canonicalize(&data_dir).map_err(internal_error)?;
-    let sync_root = canonical_data_dir.join("sync");
-    let device_state_dir = sync_root.join(&device.id);
-    let device_locks_dir = canonical_data_dir.join("device-locks");
-    create_private_dir(&sync_root)?;
-    create_private_dir(&device_state_dir)?;
-    create_private_dir(&device_locks_dir)?;
-    let canonical_device_locks = fs::canonicalize(&device_locks_dir).map_err(internal_error)?;
-    if !canonical_device_locks.starts_with(&canonical_data_dir) {
-        return Err(ApiError::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "unsafe_lock_path",
-            "The device lock path escapes OPENTUNES_DATA_DIR.",
-        ));
-    }
-
-    // Refuse a pre-existing path that escapes the private OpenTunes data root.
-    let canonical_device_state = fs::canonicalize(&device_state_dir).map_err(internal_error)?;
-    if !canonical_device_state.starts_with(&canonical_data_dir) {
-        return Err(ApiError::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "unsafe_state_path",
-            "The per-device sync state path escapes OPENTUNES_DATA_DIR.",
-        ));
-    }
+    let sync_root = create_private_dir(&canonical_data_dir.join("sync"), &canonical_data_dir)?;
+    let canonical_device_state =
+        create_private_dir(&sync_root.join(&device.id), &canonical_data_dir)?;
+    let canonical_device_locks =
+        create_private_dir(&canonical_data_dir.join("device-locks"), &canonical_data_dir)?;
 
     let adapter = RustunesAdapter::new(AdapterConfig {
         device_identifier: Some(udid),
@@ -232,14 +213,23 @@ fn internal_error(error: std::io::Error) -> ApiError {
     )
 }
 
-fn create_private_dir(path: &Path) -> Result<(), ApiError> {
+fn create_private_dir(path: &Path, allowed_root: &Path) -> Result<PathBuf, ApiError> {
     fs::create_dir_all(path).map_err(internal_error)?;
+    let canonical = fs::canonicalize(path).map_err(internal_error)?;
+    if !canonical.starts_with(allowed_root) {
+        return Err(ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "unsafe_state_path",
+            "A per-device sync path escapes OPENTUNES_DATA_DIR.",
+        ));
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).map_err(internal_error)?;
+        fs::set_permissions(&canonical, fs::Permissions::from_mode(0o700))
+            .map_err(internal_error)?;
     }
-    Ok(())
+    Ok(canonical)
 }
 
 
