@@ -1,0 +1,9 @@
+[package]
+name = "device-manager"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+[dependencies]
+opentunes-core = { path = "../opentunes-core" }
+thiserror.workspace = true
