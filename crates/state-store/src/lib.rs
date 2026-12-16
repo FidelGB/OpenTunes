@@ -22,8 +22,13 @@ pub enum StoreError {
     Database(#[from] rusqlite::Error),
     #[error("database schema version {found} is newer than supported version {supported}")]
     NewerSchema { found: u32, supported: u32 },
-    #[error("scan generation {generation_id} is not the completed active generation for root {root_key}")]
-    GenerationNotActive { generation_id: String, root_key: String },
+    #[error(
+        "scan generation {generation_id} is not the completed active generation for root {root_key}"
+    )]
+    GenerationNotActive {
+        generation_id: String,
+        root_key: String,
+    },
 }
 
 pub struct StateStore {

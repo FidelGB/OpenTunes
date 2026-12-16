@@ -1,8 +1,8 @@
 //! Reconcile one complete scan generation into the normalized catalog.
-use std::path::Path;
-use rusqlite::{OptionalExtension, Transaction, params};
-use uuid::Uuid;
 use crate::{StateStore, StoreError};
+use rusqlite::{OptionalExtension, Transaction, params};
+use std::path::Path;
+use uuid::Uuid;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ReconciliationSummary {
@@ -39,25 +39,29 @@ impl StateStore {
         generation_id: &str,
         observed_at: &str,
     ) -> Result<ReconciliationSummary, StoreError> {
-        let tx = self.connection.transaction_with_behavior(
-            rusqlite::TransactionBehavior::Immediate
-        )?;
+        let tx = self
+            .connection
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
 
-        let generation: Option<(String, Option<String>)> = tx.query_row(
-            "SELECT g.status, r.active_generation_id
+        let generation: Option<(String, Option<String>)> = tx
+            .query_row(
+                "SELECT g.status, r.active_generation_id
              FROM scan_generations g JOIN library_roots r ON r.root_key = g.root_key
              WHERE g.id = ?1 AND g.root_key = ?2",
-            params![generation_id, root_key],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        ).optional()?;
+                params![generation_id, root_key],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
 
         match generation {
             Some((status, Some(active_id)))
                 if status == "completed" && active_id == generation_id => {}
-            _ => return Err(StoreError::GenerationNotActive {
-                generation_id: generation_id.to_owned(),
-                root_key: root_key.to_owned(),
-            }),
+            _ => {
+                return Err(StoreError::GenerationNotActive {
+                    generation_id: generation_id.to_owned(),
+                    root_key: root_key.to_owned(),
+                });
+            }
         }
 
         let files = {
@@ -66,26 +70,29 @@ impl StateStore {
                         track_artist, album_artist, album_title, track_number,
                         disc_number, duration_ms, audio_fingerprint_sha256
                  FROM scan_generation_files WHERE generation_id = ?1
-                 ORDER BY relative_path"
+                 ORDER BY relative_path",
             )?;
-            let rows = stmt.query_map([generation_id], |row| Ok(ObservedFile {
-                relative_path: row.get(0)?,
-                size_bytes: row.get(1)?,
-                modified_at_unix_ms: row.get(2)?,
-                title: row.get(3)?,
-                track_artist: row.get(4)?,
-                album_artist: row.get(5)?,
-                album_title: row.get(6)?,
-                track_number: row.get(7)?,
-                disc_number: row.get(8)?,
-                duration_ms: row.get(9)?,
-                fingerprint: row.get(10)?,
-            }))?;
+            let rows = stmt.query_map([generation_id], |row| {
+                Ok(ObservedFile {
+                    relative_path: row.get(0)?,
+                    size_bytes: row.get(1)?,
+                    modified_at_unix_ms: row.get(2)?,
+                    title: row.get(3)?,
+                    track_artist: row.get(4)?,
+                    album_artist: row.get(5)?,
+                    album_title: row.get(6)?,
+                    track_number: row.get(7)?,
+                    disc_number: row.get(8)?,
+                    duration_ms: row.get(9)?,
+                    fingerprint: row.get(10)?,
+                })
+            })?;
             rows.collect::<Result<Vec<_>, _>>()?
         };
 
         let previous_track_ids = {
-            let mut stmt = tx.prepare("SELECT DISTINCT track_id FROM track_files WHERE root_key = ?1")?;
+            let mut stmt =
+                tx.prepare("SELECT DISTINCT track_id FROM track_files WHERE root_key = ?1")?;
             let rows = stmt.query_map([root_key], |row| row.get::<_, String>(0))?;
             rows.collect::<Result<Vec<_>, _>>()?
         };
@@ -98,39 +105,52 @@ impl StateStore {
         for file in &files {
             let album_artist_id = if let Some(name) = clean_optional(file.album_artist.as_deref()) {
                 let (id, created) = find_or_create_artist(&tx, name, observed_at)?;
-                if created { summary.artists_created += 1; }
+                if created {
+                    summary.artists_created += 1;
+                }
                 Some(id)
-            } else { None };
+            } else {
+                None
+            };
 
             let album_id = if let Some(title) = clean_optional(file.album_title.as_deref()) {
-                let (id, created) = find_or_create_album(
-                    &tx, title, album_artist_id.as_deref(), observed_at
-                )?;
-                if created { summary.albums_created += 1; }
+                let (id, created) =
+                    find_or_create_album(&tx, title, album_artist_id.as_deref(), observed_at)?;
+                if created {
+                    summary.albums_created += 1;
+                }
                 Some(id)
-            } else { None };
+            } else {
+                None
+            };
 
             let track_artist_id = if let Some(name) = clean_optional(file.track_artist.as_deref()) {
                 let (id, created) = find_or_create_artist(&tx, name, observed_at)?;
-                if created { summary.artists_created += 1; }
+                if created {
+                    summary.artists_created += 1;
+                }
                 Some(id)
-            } else { None };
+            } else {
+                None
+            };
 
-            let same_path: Option<(String, String)> = tx.query_row(
-                "SELECT track_id, COALESCE(audio_fingerprint, '')
+            let same_path: Option<(String, String)> = tx
+                .query_row(
+                    "SELECT track_id, COALESCE(audio_fingerprint, '')
                  FROM track_files WHERE root_key = ?1 AND relative_path = ?2",
-                params![root_key, file.relative_path],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            ).optional()?;
+                    params![root_key, file.relative_path],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?;
 
-            let track_id = if let Some((id, _)) = same_path
-                .filter(|(_, old_hash)| old_hash == &file.fingerprint)
+            let track_id = if let Some((id, _)) =
+                same_path.filter(|(_, old_hash)| old_hash == &file.fingerprint)
             {
                 summary.tracks_reused += 1;
                 id
-            } else if let Some(id) = unique_track_for_fingerprint(
-                &tx, &file.fingerprint, album_id.as_deref()
-            )? {
+            } else if let Some(id) =
+                unique_track_for_fingerprint(&tx, &file.fingerprint, album_id.as_deref())?
+            {
                 summary.tracks_reused += 1;
                 id
             } else {
@@ -140,8 +160,12 @@ impl StateStore {
 
             let title = clean_optional(file.title.as_deref())
                 .map(ToOwned::to_owned)
-                .or_else(|| Path::new(&file.relative_path).file_stem()
-                    .and_then(|stem| stem.to_str()).map(ToOwned::to_owned))
+                .or_else(|| {
+                    Path::new(&file.relative_path)
+                        .file_stem()
+                        .and_then(|stem| stem.to_str())
+                        .map(ToOwned::to_owned)
+                })
                 .unwrap_or_else(|| "Unknown Track".to_owned());
 
             tx.execute(
@@ -156,8 +180,16 @@ impl StateStore {
                     duration_ms=excluded.duration_ms,
                     audio_fingerprint=excluded.audio_fingerprint,
                     updated_at=excluded.updated_at, availability='available'",
-                params![track_id, album_id, title, file.disc_number, file.track_number,
-                    file.duration_ms, file.fingerprint, observed_at],
+                params![
+                    track_id,
+                    album_id,
+                    title,
+                    file.disc_number,
+                    file.track_number,
+                    file.duration_ms,
+                    file.fingerprint,
+                    observed_at
+                ],
             )?;
 
             tx.execute("DELETE FROM track_artists WHERE track_id = ?1", [&track_id])?;
@@ -180,10 +212,17 @@ impl StateStore {
                     audio_fingerprint=excluded.audio_fingerprint,
                     observed_at=excluded.observed_at,
                     scan_generation_id=excluded.scan_generation_id",
-                params![Uuid::new_v4().to_string(), track_id, root_key,
-                    file.relative_path, file.size_bytes,
+                params![
+                    Uuid::new_v4().to_string(),
+                    track_id,
+                    root_key,
+                    file.relative_path,
+                    file.size_bytes,
                     file.modified_at_unix_ms.map(|value| value.to_string()),
-                    file.fingerprint, observed_at, generation_id],
+                    file.fingerprint,
+                    observed_at,
+                    generation_id
+                ],
             )?;
         }
 
@@ -228,21 +267,29 @@ fn clean_optional(value: Option<&str>) -> Option<&str> {
 }
 
 fn normalized(value: &str) -> String {
-    value.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+    value
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
 }
 
 fn find_or_create_artist(
-    tx: &Transaction<'_>, name: &str, now: &str
+    tx: &Transaction<'_>,
+    name: &str,
+    now: &str,
 ) -> Result<(String, bool), StoreError> {
     let wanted = normalized(name);
     {
         let mut stmt = tx.prepare("SELECT id, name FROM artists")?;
-        let rows = stmt.query_map([], |row| Ok((
-            row.get::<_, String>(0)?, row.get::<_, String>(1)?
-        )))?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
         for row in rows {
             let (id, existing) = row?;
-            if normalized(&existing) == wanted { return Ok((id, false)); }
+            if normalized(&existing) == wanted {
+                return Ok((id, false));
+            }
         }
     }
     let id = Uuid::new_v4().to_string();
@@ -254,27 +301,34 @@ fn find_or_create_artist(
 }
 
 fn find_or_create_album(
-    tx: &Transaction<'_>, title: &str, artist_id: Option<&str>, now: &str
+    tx: &Transaction<'_>,
+    title: &str,
+    artist_id: Option<&str>,
+    now: &str,
 ) -> Result<(String, bool), StoreError> {
     let wanted = normalized(title);
     let candidates = {
         let mut stmt = tx.prepare("SELECT id, title FROM albums")?;
-        let rows = stmt.query_map([], |row| Ok((
-            row.get::<_, String>(0)?, row.get::<_, String>(1)?
-        )))?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
         rows.collect::<Result<Vec<_>, _>>()?
     };
     for (id, existing_title) in candidates {
-        if normalized(&existing_title) != wanted { continue; }
+        if normalized(&existing_title) != wanted {
+            continue;
+        }
         let credits = {
             let mut stmt = tx.prepare(
-                "SELECT artist_id FROM album_artists WHERE album_id = ?1 ORDER BY position"
+                "SELECT artist_id FROM album_artists WHERE album_id = ?1 ORDER BY position",
             )?;
             let rows = stmt.query_map([&id], |row| row.get::<_, String>(0))?;
             rows.collect::<Result<Vec<_>, _>>()?
         };
         let expected: Vec<String> = artist_id.map(str::to_owned).into_iter().collect();
-        if credits == expected { return Ok((id, false)); }
+        if credits == expected {
+            return Ok((id, false));
+        }
     }
 
     let id = Uuid::new_v4().to_string();
@@ -299,13 +353,15 @@ fn find_or_create_album(
 }
 
 fn unique_track_for_fingerprint(
-    tx: &Transaction<'_>, fingerprint: &str, album_id: Option<&str>
+    tx: &Transaction<'_>,
+    fingerprint: &str,
+    album_id: Option<&str>,
 ) -> Result<Option<String>, StoreError> {
     let mut stmt = tx.prepare(
         "SELECT DISTINCT t.id FROM tracks t
          JOIN track_files tf ON tf.track_id = t.id
          WHERE tf.audio_fingerprint = ?1 AND t.album_id IS ?2
-         ORDER BY t.id LIMIT 2"
+         ORDER BY t.id LIMIT 2",
     )?;
     let rows = stmt.query_map(params![fingerprint, album_id], |row| row.get(0))?;
     let found = rows.collect::<Result<Vec<String>, _>>()?;
@@ -316,61 +372,102 @@ fn unique_track_for_fingerprint(
 mod tests {
     use super::*;
     use library_scanner::{
-        AudioMetadata, DiscoveredFile, MetadataScanOutcome, ScanIssue, ScannedAudioFile
+        AudioMetadata, DiscoveredFile, MetadataScanOutcome, ScanIssue, ScannedAudioFile,
     };
     use std::path::PathBuf;
 
     fn outcome(root: &str, entries: &[(&str, &str, &str, &str)]) -> MetadataScanOutcome {
         MetadataScanOutcome {
             root: PathBuf::from(root),
-            files: entries.iter().map(|(path, hash, track_artist, album_artist)| {
-                ScannedAudioFile {
-                    discovered: DiscoveredFile {
-                        relative_path: PathBuf::from(path), size_bytes: 128, modified_at: None
+            files: entries
+                .iter()
+                .map(
+                    |(path, hash, track_artist, album_artist)| ScannedAudioFile {
+                        discovered: DiscoveredFile {
+                            relative_path: PathBuf::from(path),
+                            size_bytes: 128,
+                            modified_at: None,
+                        },
+                        metadata: AudioMetadata {
+                            title: Some("Song".into()),
+                            artist: Some((*track_artist).into()),
+                            album_artist: Some((*album_artist).into()),
+                            album: Some("Record".into()),
+                            track_number: Some(1),
+                            disc_number: Some(1),
+                            duration_ms: Some(42_000),
+                            audio_fingerprint_sha256: (*hash).into(),
+                        },
                     },
-                    metadata: AudioMetadata {
-                        title: Some("Song".into()), artist: Some((*track_artist).into()),
-                        album_artist: Some((*album_artist).into()), album: Some("Record".into()),
-                        track_number: Some(1), disc_number: Some(1), duration_ms: Some(42_000),
-                        audio_fingerprint_sha256: (*hash).into()
-                    }
-                }
-            }).collect(),
-            issues: vec![]
+                )
+                .collect(),
+            issues: vec![],
         }
     }
 
     fn persist(
-        store: &mut StateStore, root: &str, entries: &[(&str, &str, &str, &str)],
-        issues: Vec<ScanIssue>, suffix: &str
+        store: &mut StateStore,
+        root: &str,
+        entries: &[(&str, &str, &str, &str)],
+        issues: Vec<ScanIssue>,
+        suffix: &str,
     ) -> String {
         let mut scan = outcome(root, entries);
         scan.issues = issues;
-        store.persist_scan_generation(
-            root, &format!("start-{suffix}"), &format!("end-{suffix}"), &scan
-        ).unwrap()
+        store
+            .persist_scan_generation(
+                root,
+                &format!("start-{suffix}"),
+                &format!("end-{suffix}"),
+                &scan,
+            )
+            .unwrap()
     }
 
     fn count(store: &StateStore, sql: &str) -> i64 {
-        store.connection.query_row(sql, [], |row| row.get(0)).unwrap()
+        store
+            .connection
+            .query_row(sql, [], |row| row.get(0))
+            .unwrap()
     }
 
     #[test]
     fn stores_track_and_album_artist_as_distinct_credits() {
         let mut store = StateStore::in_memory().unwrap();
-        let generation = persist(&mut store, "/music",
-            &[("album/song.flac", &"a".repeat(64), "Track Artist", "Album Artist")],
-            vec![], "one");
-        let result = store.reconcile_active_generation("/music", &generation, "observed").unwrap();
+        let generation = persist(
+            &mut store,
+            "/music",
+            &[(
+                "album/song.flac",
+                &"a".repeat(64),
+                "Track Artist",
+                "Album Artist",
+            )],
+            vec![],
+            "one",
+        );
+        let result = store
+            .reconcile_active_generation("/music", &generation, "observed")
+            .unwrap();
         assert_eq!(result.artists_created, 2);
         assert_eq!(result.albums_created, 1);
         assert_eq!(result.tracks_created, 1);
-        let track_artist: String = store.connection.query_row(
-            "SELECT a.name FROM track_artists x JOIN artists a ON a.id=x.artist_id",
-            [], |row| row.get(0)).unwrap();
-        let album_artist: String = store.connection.query_row(
-            "SELECT a.name FROM album_artists x JOIN artists a ON a.id=x.artist_id",
-            [], |row| row.get(0)).unwrap();
+        let track_artist: String = store
+            .connection
+            .query_row(
+                "SELECT a.name FROM track_artists x JOIN artists a ON a.id=x.artist_id",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let album_artist: String = store
+            .connection
+            .query_row(
+                "SELECT a.name FROM album_artists x JOIN artists a ON a.id=x.artist_id",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
         assert_eq!(track_artist, "Track Artist");
         assert_eq!(album_artist, "Album Artist");
     }
@@ -378,50 +475,112 @@ mod tests {
     #[test]
     fn incomplete_generation_cannot_reconcile_or_remove_files() {
         let mut store = StateStore::in_memory().unwrap();
-        let good = persist(&mut store, "/music",
-            &[("keep.flac", &"a".repeat(64), "Artist", "Artist")], vec![], "good");
-        store.reconcile_active_generation("/music", &good, "observed-good").unwrap();
-        let failed = persist(&mut store, "/music", &[], vec![ScanIssue {
-            path: PathBuf::from("unreadable"), message: "permission denied".into()
-        }], "failed");
+        let good = persist(
+            &mut store,
+            "/music",
+            &[("keep.flac", &"a".repeat(64), "Artist", "Artist")],
+            vec![],
+            "good",
+        );
+        store
+            .reconcile_active_generation("/music", &good, "observed-good")
+            .unwrap();
+        let failed = persist(
+            &mut store,
+            "/music",
+            &[],
+            vec![ScanIssue {
+                path: PathBuf::from("unreadable"),
+                message: "permission denied".into(),
+            }],
+            "failed",
+        );
         assert!(matches!(
             store.reconcile_active_generation("/music", &failed, "observed-failed"),
             Err(StoreError::GenerationNotActive { .. })
         ));
         assert_eq!(count(&store, "SELECT COUNT(*) FROM track_files"), 1);
-        assert_eq!(store.active_generation_id("/music").unwrap().as_deref(), Some(good.as_str()));
+        assert_eq!(
+            store.active_generation_id("/music").unwrap().as_deref(),
+            Some(good.as_str())
+        );
     }
 
     #[test]
     fn complete_snapshot_marks_removed_tracks_missing_but_keeps_identity() {
         let mut store = StateStore::in_memory().unwrap();
-        let first = persist(&mut store, "/music", &[
-            ("one.flac", &"a".repeat(64), "Artist", "Artist"),
-            ("two.flac", &"b".repeat(64), "Artist", "Artist")
-        ], vec![], "first");
-        store.reconcile_active_generation("/music", &first, "first-observed").unwrap();
-        let second = persist(&mut store, "/music",
-            &[("one.flac", &"a".repeat(64), "Artist", "Artist")], vec![], "second");
-        let result = store.reconcile_active_generation("/music", &second, "second-observed").unwrap();
+        let first = persist(
+            &mut store,
+            "/music",
+            &[
+                ("one.flac", &"a".repeat(64), "Artist", "Artist"),
+                ("two.flac", &"b".repeat(64), "Artist", "Artist"),
+            ],
+            vec![],
+            "first",
+        );
+        store
+            .reconcile_active_generation("/music", &first, "first-observed")
+            .unwrap();
+        let second = persist(
+            &mut store,
+            "/music",
+            &[("one.flac", &"a".repeat(64), "Artist", "Artist")],
+            vec![],
+            "second",
+        );
+        let result = store
+            .reconcile_active_generation("/music", &second, "second-observed")
+            .unwrap();
         assert_eq!(count(&store, "SELECT COUNT(*) FROM track_files"), 1);
-        assert_eq!(count(&store, "SELECT COUNT(*) FROM tracks WHERE availability='available'"), 1);
-        assert_eq!(count(&store, "SELECT COUNT(*) FROM tracks WHERE availability='missing'"), 1);
+        assert_eq!(
+            count(
+                &store,
+                "SELECT COUNT(*) FROM tracks WHERE availability='available'"
+            ),
+            1
+        );
+        assert_eq!(
+            count(
+                &store,
+                "SELECT COUNT(*) FROM tracks WHERE availability='missing'"
+            ),
+            1
+        );
         assert_eq!(result.files_removed, 1);
     }
 
     #[test]
     fn unique_fingerprint_preserves_identity_after_a_move() {
         let mut store = StateStore::in_memory().unwrap();
-        let first = persist(&mut store, "/music",
-            &[("old/name.flac", &"c".repeat(64), "Artist", "Artist")], vec![], "move-one");
-        store.reconcile_active_generation("/music", &first, "first-observed").unwrap();
-        let before: String = store.connection.query_row(
-            "SELECT id FROM tracks LIMIT 1", [], |row| row.get(0)).unwrap();
-        let second = persist(&mut store, "/music",
-            &[("new/name.flac", &"c".repeat(64), "Artist", "Artist")], vec![], "move-two");
-        let result = store.reconcile_active_generation("/music", &second, "second-observed").unwrap();
-        let after: String = store.connection.query_row(
-            "SELECT id FROM tracks LIMIT 1", [], |row| row.get(0)).unwrap();
+        let first = persist(
+            &mut store,
+            "/music",
+            &[("old/name.flac", &"c".repeat(64), "Artist", "Artist")],
+            vec![],
+            "move-one",
+        );
+        store
+            .reconcile_active_generation("/music", &first, "first-observed")
+            .unwrap();
+        let before: String = store
+            .connection
+            .query_row("SELECT id FROM tracks LIMIT 1", [], |row| row.get(0))
+            .unwrap();
+        let second = persist(
+            &mut store,
+            "/music",
+            &[("new/name.flac", &"c".repeat(64), "Artist", "Artist")],
+            vec![],
+            "move-two",
+        );
+        let result = store
+            .reconcile_active_generation("/music", &second, "second-observed")
+            .unwrap();
+        let after: String = store
+            .connection
+            .query_row("SELECT id FROM tracks LIMIT 1", [], |row| row.get(0))
+            .unwrap();
         assert_eq!(before, after);
         assert_eq!(result.tracks_reused, 1);
         assert_eq!(count(&store, "SELECT COUNT(*) FROM track_files"), 1);
@@ -430,13 +589,32 @@ mod tests {
     #[test]
     fn same_relative_path_can_exist_in_two_roots() {
         let mut store = StateStore::in_memory().unwrap();
-        let first = persist(&mut store, "/music-a",
-            &[("album/song.flac", &"d".repeat(64), "Artist A", "Artist A")], vec![], "root-a");
-        let second = persist(&mut store, "/music-b",
-            &[("album/song.flac", &"e".repeat(64), "Artist B", "Artist B")], vec![], "root-b");
-        store.reconcile_active_generation("/music-a", &first, "a").unwrap();
-        store.reconcile_active_generation("/music-b", &second, "b").unwrap();
-        assert_eq!(count(&store,
-            "SELECT COUNT(*) FROM track_files WHERE relative_path='album/song.flac'"), 2);
+        let first = persist(
+            &mut store,
+            "/music-a",
+            &[("album/song.flac", &"d".repeat(64), "Artist A", "Artist A")],
+            vec![],
+            "root-a",
+        );
+        let second = persist(
+            &mut store,
+            "/music-b",
+            &[("album/song.flac", &"e".repeat(64), "Artist B", "Artist B")],
+            vec![],
+            "root-b",
+        );
+        store
+            .reconcile_active_generation("/music-a", &first, "a")
+            .unwrap();
+        store
+            .reconcile_active_generation("/music-b", &second, "b")
+            .unwrap();
+        assert_eq!(
+            count(
+                &store,
+                "SELECT COUNT(*) FROM track_files WHERE relative_path='album/song.flac'"
+            ),
+            2
+        );
     }
 }
