@@ -90,10 +90,7 @@ pub(crate) async fn create_native_playlist(
     let detail = store
         .create_native_playlist(&name, &request.track_ids, &timestamp())
         .map_err(PlaylistMutationApiError::store)?;
-    Ok((
-        StatusCode::CREATED,
-        Json(detail_json(&detail)),
-    ))
+    Ok((StatusCode::CREATED, Json(detail_json(&detail))))
 }
 
 pub(crate) async fn update_native_playlist(
