@@ -352,7 +352,9 @@ fn find_or_create_album(
     Ok((id, true))
 }
 
-/// Reuse a track for a moved file only when its exact decoded-audio fingerprint\n/// and album identify one unambiguous existing track.\nfn unique_track_for_fingerprint(
+/// Reuse a track for a moved file only when its exact decoded-audio fingerprint
+/// and album identify one unambiguous existing track.
+fn unique_track_for_fingerprint(
     tx: &Transaction<'_>,
     fingerprint: &str,
     album_id: Option<&str>,
