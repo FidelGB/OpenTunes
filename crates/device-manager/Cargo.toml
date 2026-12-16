@@ -6,7 +6,9 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+idevice = { version = "=0.1.68", default-features = false, features = ["pair", "ring", "usbmuxd"] }
 opentunes-core = { path = "../opentunes-core" }
 sha2 = "0.10"
 state-store = { path = "../state-store" }
 thiserror.workspace = true
+uuid.workspace = true
