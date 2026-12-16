@@ -4,8 +4,7 @@
 //! Callers must never infer removals from an incomplete outcome.
 
 use std::{
-    fs,
-    io,
+    fs, io,
     path::{Path, PathBuf},
     time::SystemTime,
 };
@@ -71,12 +70,11 @@ impl ScanOutcome {
 pub fn scan(root: impl AsRef<Path>) -> Result<ScanOutcome, ScanError> {
     let requested_root = root.as_ref();
 
-    let root_metadata = fs::symlink_metadata(requested_root).map_err(|source| {
-        ScanError::OpenRoot {
+    let root_metadata =
+        fs::symlink_metadata(requested_root).map_err(|source| ScanError::OpenRoot {
             path: requested_root.to_path_buf(),
             source,
-        }
-    })?;
+        })?;
 
     if root_metadata.file_type().is_symlink() {
         return Err(ScanError::RootIsSymlink(requested_root.to_path_buf()));
@@ -85,12 +83,11 @@ pub fn scan(root: impl AsRef<Path>) -> Result<ScanOutcome, ScanError> {
         return Err(ScanError::RootNotDirectory(requested_root.to_path_buf()));
     }
 
-    let canonical_root = fs::canonicalize(requested_root).map_err(|source| {
-        ScanError::OpenRoot {
+    let canonical_root =
+        fs::canonicalize(requested_root).map_err(|source| ScanError::OpenRoot {
             path: requested_root.to_path_buf(),
             source,
-        }
-    })?;
+        })?;
 
     let mut pending_directories = vec![canonical_root.clone()];
     let mut files = Vec::new();
@@ -208,10 +205,8 @@ mod tests {
     impl TestDir {
         fn new() -> Self {
             let id = NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed);
-            let path = std::env::temp_dir().join(format!(
-                "opentunes-scanner-{}-{id}",
-                std::process::id()
-            ));
+            let path =
+                std::env::temp_dir().join(format!("opentunes-scanner-{}-{id}", std::process::id()));
             fs::create_dir_all(&path).expect("create test directory");
             Self(path)
         }
@@ -293,9 +288,10 @@ mod tests {
         use std::os::unix::fs::symlink;
 
         let root = TestDir::new();
-        let outside = root
-            .path()
-            .with_file_name(format!("{}-outside.mp3", root.path().file_name().unwrap().to_string_lossy()));
+        let outside = root.path().with_file_name(format!(
+            "{}-outside.mp3",
+            root.path().file_name().unwrap().to_string_lossy()
+        ));
         write_file(&outside, b"outside");
         symlink(&outside, root.path().join("linked.mp3")).expect("create file symlink");
 
