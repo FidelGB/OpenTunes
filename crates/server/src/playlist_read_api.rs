@@ -11,7 +11,7 @@ use state_store::{PlaylistRecord, PlaylistTrackRecord};
 use std::fmt::Display;
 
 #[derive(Debug)]
-struct PlaylistReadApiError {
+pub(crate) struct PlaylistReadApiError {
     status: StatusCode,
     code: &'static str,
     message: String,
