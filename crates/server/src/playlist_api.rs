@@ -14,7 +14,6 @@ use std::{
     fs,
     path::{Component, Path, PathBuf},
 };
-use tokio::sync::MutexGuard;
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct ImportPlaylistRequest {

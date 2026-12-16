@@ -1,7 +1,6 @@
 //! Durable import of parsed local playlists.
 use crate::{StateStore, StoreError};
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
-use std::path::Path;
 use uuid::Uuid;
 
 /// One safely parsed source entry before catalog resolution.
