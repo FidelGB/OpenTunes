@@ -27,10 +27,7 @@ pub struct DeviceIdentity {
 impl DeviceIdentity {
     pub fn from_transport_identifier(identifier: &str) -> Result<Self, DeviceManagerError> {
         let canonical = identifier.trim();
-        if canonical.is_empty()
-            || canonical.len() > 512
-            || canonical.chars().any(char::is_control)
-        {
+        if canonical.is_empty() || canonical.len() > 512 || canonical.chars().any(char::is_control) {
             return Err(DeviceManagerError::InvalidHardwareIdentifier);
         }
         let mut digest = Sha256::new();
@@ -203,8 +200,7 @@ mod tests {
     fn registration_is_idempotent_and_preserves_pairing_state() {
         let mut store = StateStore::in_memory().unwrap();
         let identity = identity("serial-123");
-        let first =
-            DeviceManager::register(&mut store, &identity, Some("iPhone"), "t1").unwrap();
+        let first = DeviceManager::register(&mut store, &identity, Some("iPhone"), "t1").unwrap();
         DeviceManager::confirm_paired(&mut store, &first.id, "t2").unwrap();
         let second =
             DeviceManager::register(&mut store, &identity, Some("iPhone renamed"), "t3").unwrap();
@@ -218,8 +214,7 @@ mod tests {
     #[test]
     fn native_identifiers_are_scoped_to_each_device() {
         let mut store = StateStore::in_memory().unwrap();
-        let first =
-            DeviceManager::register(&mut store, &identity("serial-1"), None, "t1").unwrap();
+        let first = DeviceManager::register(&mut store, &identity("serial-1"), None, "t1").unwrap();
         let second =
             DeviceManager::register(&mut store, &identity("serial-2"), None, "t1").unwrap();
         store
