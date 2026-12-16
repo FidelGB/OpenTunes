@@ -72,14 +72,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn adapter_config_keeps_transport_explicit() {
-        let config = AdapterConfig {
+    fn adapter_config() -> AdapterConfig {
+        AdapterConfig {
             device_identifier: None,
             usbmuxd_socket: None,
             transport: Transport::Usb,
             remembered_devices_dir: PathBuf::from("/state/remembered"),
             device_locks_dir: PathBuf::from("/state/locks"),
-        };
-        assert_eq!(config.transport, Transport::Usb);
+        }
+    }
+
+    #[test]
+    fn adapter_constructs_without_probing_for_a_phone() {
+        let adapter = RustunesAdapter::new(adapter_config()).expect("engine config is valid");
+        assert!(!adapter.is_cancelled());
     }
 }
