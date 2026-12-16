@@ -15,7 +15,7 @@ use std::{
     },
 };
 
-pub use rustunes::engine::{SyncRequest, SyncResult};
+pub use rustunes::engine::{SyncOutcome, SyncRequest, SyncResult};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Transport {

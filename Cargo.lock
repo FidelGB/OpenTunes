@@ -1519,6 +1519,8 @@ dependencies = [
  "anyhow",
  "opentunes-core",
  "rustunes-adapter",
+ "serde_json",
+ "state-store",
  "tokio",
 ]
 

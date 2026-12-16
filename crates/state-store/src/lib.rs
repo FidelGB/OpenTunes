@@ -29,10 +29,32 @@ pub enum StoreError {
         generation_id: String,
         root_key: String,
     },
+    #[error("catalog revision {generation_id} is not active for root {root_key}")]
+    CatalogRevisionNotActive {
+        generation_id: String,
+        root_key: String,
+    },
+    #[error("invalid synchronization job transition for job {job_id}")]
+    InvalidSyncJobTransition { job_id: String },
 }
 
 pub struct StateStore {
     connection: Connection,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncJobHandle {
+    pub job_id: String,
+    pub operation_id: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyncJobDisposition {
+    Completed,
+    Previewed,
+    Blocked,
+    Failed,
+    Cancelled,
 }
 
 impl StateStore {
@@ -281,6 +303,153 @@ impl StateStore {
         )?;
         Ok(u64::try_from(count).unwrap_or(0))
     }
+
+    /// Create a durable job and its aggregate operation before any device access.
+    /// The requested catalog revision must still be the active complete snapshot.
+    pub fn create_sync_job(
+        &mut self,
+        device_id: &str,
+        root_key: &str,
+        catalog_revision: &str,
+        idempotency_key: &str,
+        created_at: &str,
+        destructive: bool,
+    ) -> Result<SyncJobHandle, StoreError> {
+        let job_id = Uuid::new_v4().to_string();
+        let operation_id = Uuid::new_v4().to_string();
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let active: Option<String> = tx
+            .query_row(
+                "SELECT active_generation_id FROM library_roots WHERE root_key=?1",
+                [root_key],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten();
+        if active.as_deref() != Some(catalog_revision) {
+            return Err(StoreError::CatalogRevisionNotActive {
+                generation_id: catalog_revision.to_owned(),
+                root_key: root_key.to_owned(),
+            });
+        }
+        tx.execute(
+            "INSERT INTO sync_jobs (id, device_id, catalog_revision, status, idempotency_key, created_at)
+             VALUES (?1, ?2, ?3, 'planning', ?4, ?5)",
+            params![job_id, device_id, catalog_revision, idempotency_key, created_at],
+        )?;
+        tx.execute(
+            "INSERT INTO sync_operations (
+                id, job_id, sequence, operation_kind, entity_kind, entity_id,
+                destructive, ownership_evidence, status
+             ) VALUES (?1, ?2, 0, 'rustunes_sync', 'library_root', ?3, ?4,
+                       '{\"authority\":\"rustunes_journal\"}', 'prepared')",
+            params![operation_id, job_id, root_key, destructive],
+        )?;
+        tx.commit()?;
+        Ok(SyncJobHandle {
+            job_id,
+            operation_id,
+        })
+    }
+
+    /// Mark the durable intent Started before delegating any phone mutation.
+    pub fn start_sync_job(
+        &mut self,
+        handle: &SyncJobHandle,
+        started_at: &str,
+    ) -> Result<(), StoreError> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let job_changed = tx.execute(
+            "UPDATE sync_jobs SET status='running', started_at=?2
+             WHERE id=?1 AND status='planning'",
+            params![handle.job_id, started_at],
+        )?;
+        let operation_changed = tx.execute(
+            "UPDATE sync_operations SET status='started', started_at=?2
+             WHERE id=?1 AND job_id=?3 AND status='prepared'",
+            params![handle.operation_id, started_at, handle.job_id],
+        )?;
+        if job_changed != 1 || operation_changed != 1 {
+            return Err(StoreError::InvalidSyncJobTransition {
+                job_id: handle.job_id.clone(),
+            });
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Settle the OpenTunes ledger after rustunes has returned its verified result.
+    /// rustunes remains the authority for device-side journal recovery and verification.
+    pub fn finish_sync_job(
+        &mut self,
+        handle: &SyncJobHandle,
+        disposition: SyncJobDisposition,
+        completed_at: &str,
+        evidence_json: &str,
+        error: Option<&str>,
+    ) -> Result<(), StoreError> {
+        let (job_status, operation_status) = match disposition {
+            SyncJobDisposition::Completed => ("completed", "verified"),
+            SyncJobDisposition::Previewed => ("completed", "skipped"),
+            SyncJobDisposition::Blocked => ("blocked", "skipped"),
+            SyncJobDisposition::Failed => ("failed", "failed"),
+            SyncJobDisposition::Cancelled => ("cancelled", "failed"),
+        };
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let job_changed = tx.execute(
+            "UPDATE sync_jobs SET status=?2, completed_at=?3, error=?4
+             WHERE id=?1 AND status='running'",
+            params![handle.job_id, job_status, completed_at, error],
+        )?;
+        let operation_changed = tx.execute(
+            "UPDATE sync_operations
+             SET status=?2, completed_at=?3, error=?4, ownership_evidence=?5
+             WHERE id=?1 AND job_id=?6 AND status='started'",
+            params![
+                handle.operation_id,
+                operation_status,
+                completed_at,
+                error,
+                evidence_json,
+                handle.job_id
+            ],
+        )?;
+        if job_changed != 1 || operation_changed != 1 {
+            return Err(StoreError::InvalidSyncJobTransition {
+                job_id: handle.job_id.clone(),
+            });
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn sync_job_status(&self, job_id: &str) -> Result<Option<String>, StoreError> {
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT status FROM sync_jobs WHERE id=?1",
+                [job_id],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn sync_operation_status(&self, operation_id: &str) -> Result<Option<String>, StoreError> {
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT status FROM sync_operations WHERE id=?1",
+                [operation_id],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
 }
 
 #[cfg(test)]
@@ -314,6 +483,25 @@ mod tests {
                 .collect(),
             issues,
         }
+    }
+
+    fn count(store: &StateStore, sql: &str) -> i64 {
+        store
+            .connection
+            .query_row(sql, [], |row| row.get(0))
+            .unwrap()
+    }
+
+    fn insert_test_device(store: &StateStore) {
+        store
+            .connection
+            .execute(
+                "INSERT INTO devices (
+                id, hardware_identifier_hash, pairing_state, created_at, updated_at
+             ) VALUES ('device-1', 'sha256-device-1', 'paired', 'now', 'now')",
+                [],
+            )
+            .unwrap();
     }
 
     #[test]
@@ -439,5 +627,142 @@ mod tests {
             Some(generation.as_str())
         );
         assert_eq!(store.generation_file_count(&generation).unwrap(), 0);
+    }
+
+    #[test]
+    fn sync_job_requires_the_current_active_catalog_revision() {
+        let mut store = StateStore::in_memory().unwrap();
+        insert_test_device(&store);
+        let generation = store
+            .persist_scan_generation(
+                "/music",
+                "start",
+                "finish",
+                &outcome(&["song.flac"], vec![]),
+            )
+            .unwrap();
+        let result = store.create_sync_job(
+            "device-1",
+            "/music",
+            "stale-generation",
+            "sync-1",
+            "created",
+            true,
+        );
+        assert!(matches!(
+            result,
+            Err(StoreError::CatalogRevisionNotActive { .. })
+        ));
+        assert_eq!(count(&store, "SELECT COUNT(*) FROM sync_jobs"), 0);
+        assert_eq!(
+            store.active_generation_id("/music").unwrap().as_deref(),
+            Some(generation.as_str())
+        );
+    }
+
+    #[test]
+    fn sync_job_and_operation_follow_durable_lifecycle() {
+        let mut store = StateStore::in_memory().unwrap();
+        insert_test_device(&store);
+        let generation = store
+            .persist_scan_generation(
+                "/music",
+                "start",
+                "finish",
+                &outcome(&["song.flac"], vec![]),
+            )
+            .unwrap();
+        let handle = store
+            .create_sync_job(
+                "device-1",
+                "/music",
+                &generation,
+                "sync-idempotency-1",
+                "created",
+                true,
+            )
+            .unwrap();
+
+        assert_eq!(
+            store.sync_job_status(&handle.job_id).unwrap().as_deref(),
+            Some("planning")
+        );
+        assert_eq!(
+            store
+                .sync_operation_status(&handle.operation_id)
+                .unwrap()
+                .as_deref(),
+            Some("prepared")
+        );
+        store.start_sync_job(&handle, "started").unwrap();
+        assert_eq!(
+            store.sync_job_status(&handle.job_id).unwrap().as_deref(),
+            Some("running")
+        );
+        assert_eq!(
+            store
+                .sync_operation_status(&handle.operation_id)
+                .unwrap()
+                .as_deref(),
+            Some("started")
+        );
+
+        store
+            .finish_sync_job(
+                &handle,
+                SyncJobDisposition::Completed,
+                "completed",
+                r#"{"authority":"rustunes","verified":true}"#,
+                None,
+            )
+            .unwrap();
+        assert_eq!(
+            store.sync_job_status(&handle.job_id).unwrap().as_deref(),
+            Some("completed")
+        );
+        assert_eq!(
+            store
+                .sync_operation_status(&handle.operation_id)
+                .unwrap()
+                .as_deref(),
+            Some("verified")
+        );
+    }
+
+    #[test]
+    fn duplicate_sync_idempotency_key_is_rejected() {
+        let mut store = StateStore::in_memory().unwrap();
+        insert_test_device(&store);
+        let generation = store
+            .persist_scan_generation(
+                "/music",
+                "start",
+                "finish",
+                &outcome(&["song.flac"], vec![]),
+            )
+            .unwrap();
+        store
+            .create_sync_job(
+                "device-1",
+                "/music",
+                &generation,
+                "same-key",
+                "created",
+                false,
+            )
+            .unwrap();
+        assert!(
+            store
+                .create_sync_job(
+                    "device-1",
+                    "/music",
+                    &generation,
+                    "same-key",
+                    "created",
+                    false
+                )
+                .is_err()
+        );
+        assert_eq!(count(&store, "SELECT COUNT(*) FROM sync_jobs"), 1);
     }
 }

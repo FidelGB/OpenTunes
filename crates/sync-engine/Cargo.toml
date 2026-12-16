@@ -9,4 +9,6 @@ repository.workspace = true
 anyhow.workspace = true
 opentunes-core = { path = "../opentunes-core" }
 rustunes-adapter = { path = "../rustunes-adapter" }
+serde_json.workspace = true
+state-store = { path = "../state-store" }
 tokio.workspace = true
