@@ -1,11 +1,11 @@
-mod media;
-
-pub use media::{AudioMetadata, MetadataError, probe_file};
-
 //! Safe, read-only discovery of audio files under a configured music root.
 //!
 //! A scan is only authoritative when `ScanOutcome::is_complete` is true.
 //! Callers must never infer removals from an incomplete outcome.
+
+mod media;
+
+pub use media::{AudioMetadata, MetadataError, probe_file};
 
 use std::{
     fs, io,
