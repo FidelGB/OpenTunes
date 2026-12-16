@@ -777,6 +777,7 @@ name = "library-scanner"
 version = "0.1.0"
 dependencies = [
  "opentunes-core",
+ "serde_json",
  "thiserror",
 ]
 
