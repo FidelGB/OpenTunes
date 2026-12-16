@@ -6,10 +6,15 @@ use uuid::Uuid;
 
 use library_scanner::MetadataScanOutcome;
 
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 const INITIAL_MIGRATION: &str = include_str!("../migrations/0001_initial.sql");
 const SCAN_GENERATIONS_MIGRATION: &str =
     include_str!("../migrations/0002_transactional_scan_generations.sql");
+const CATALOG_RECONCILIATION_MIGRATION: &str =
+    include_str!("../migrations/0003_catalog_reconciliation.sql");
+
+mod reconcile;
+pub use reconcile::ReconciliationSummary;
 
 #[derive(Debug, Error)]
 pub enum StoreError {
@@ -17,6 +22,13 @@ pub enum StoreError {
     Database(#[from] rusqlite::Error),
     #[error("database schema version {found} is newer than supported version {supported}")]
     NewerSchema { found: u32, supported: u32 },
+    #[error(
+        "scan generation {generation_id} is not the completed active generation for root {root_key}"
+    )]
+    GenerationNotActive {
+        generation_id: String,
+        root_key: String,
+    },
 }
 
 pub struct StateStore {
@@ -70,7 +82,14 @@ impl StateStore {
         if found < 2 {
             let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
             tx.execute_batch(SCAN_GENERATIONS_MIGRATION)?;
-            tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            tx.pragma_update(None, "user_version", 2)?;
+            tx.commit()?;
+        }
+
+        if found < 3 {
+            let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            tx.execute_batch(CATALOG_RECONCILIATION_MIGRATION)?;
+            tx.pragma_update(None, "user_version", 3)?;
             tx.commit()?;
         }
 
