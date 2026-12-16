@@ -466,6 +466,10 @@ mod tests {
         }
     }
 
+    fn count(store: &StateStore, sql: &str) -> i64 {
+        store.connection.query_row(sql, [], |row| row.get(0)).unwrap()
+    }
+
     fn insert_test_device(store: &StateStore) {
         store.connection.execute(
             "INSERT INTO devices (
