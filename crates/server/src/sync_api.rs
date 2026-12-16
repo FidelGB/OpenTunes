@@ -35,7 +35,8 @@ pub(crate) async fn preview_sync(
         ));
     }
 
-    let identity = DeviceIdentity::from_transport_identifier(&request.udid).map_err(|_| {
+    let udid = request.udid.trim().to_owned();
+    let identity = DeviceIdentity::from_transport_identifier(&udid).map_err(|_| {
         ApiError::new(
             StatusCode::BAD_REQUEST,
             "invalid_device_identifier",
@@ -132,7 +133,7 @@ pub(crate) async fn preview_sync(
     }
 
     let adapter = RustunesAdapter::new(AdapterConfig {
-        device_identifier: Some(request.udid),
+        device_identifier: Some(udid),
         usbmuxd_socket: env::var_os("OPENTUNES_USBMUXD_SOCKET"),
         transport: Transport::Usb,
         remembered_devices_dir: env::var_os("OPENTUNES_REMEMBERED_DEVICES_DIR")
