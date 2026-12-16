@@ -160,7 +160,7 @@ pub(crate) async fn preview_sync(
 
     let tracked = sync_engine::synchronize(
         &state.store,
-        &adapter,
+        &mut adapter,
         sync_request,
         sync_engine::SyncJobContext {
             device_id: &device.id,
