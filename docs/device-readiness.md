@@ -41,6 +41,7 @@ ready device.
 ## Safety boundary
 
 - This endpoint reads device state and writes only its local inspection trace.
+- It shares the process-wide device-writer lease with sync, so inspection cannot race a sync in this server process.
 - It does not call rustunes `recover`, `sync`, `init`, or any deletion workflow.
 - It does not change the OpenTunes pairing state or claim that a device is safe
   to write when inspection fails.
