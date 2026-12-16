@@ -175,6 +175,21 @@ impl StateStore {
             })
     }
 
+    /// Return registered devices in stable creation order without exposing transport identifiers.
+    pub fn list_devices(&self) -> Result<Vec<DeviceRecord>, StoreError> {
+        let mut statement = self.connection.prepare(
+            "SELECT id, display_name, hardware_identifier_hash, pairing_state,
+                    last_seen_at, created_at, updated_at
+             FROM devices ORDER BY created_at, id",
+        )?;
+        let rows = statement.query_map([], device_from_row)?;
+        let mut devices = Vec::new();
+        for row in rows {
+            devices.push(row?);
+        }
+        Ok(devices)
+    }
+
     pub fn device_by_id(&self, device_id: &str) -> Result<Option<DeviceRecord>, StoreError> {
         Ok(self
             .connection
@@ -889,6 +904,22 @@ mod tests {
                 .as_deref(),
             Some("verified")
         );
+    }
+
+    #[test]
+    fn list_devices_returns_registered_devices_in_stable_order() {
+        let mut store = StateStore::in_memory().unwrap();
+        store
+            .register_device("hash-a", Some("iPhone A"), "t1")
+            .unwrap();
+        store
+            .register_device("hash-b", Some("iPhone B"), "t2")
+            .unwrap();
+
+        let devices = store.list_devices().unwrap();
+        assert_eq!(devices.len(), 2);
+        assert_eq!(devices[0].display_name.as_deref(), Some("iPhone A"));
+        assert_eq!(devices[1].display_name.as_deref(), Some("iPhone B"));
     }
 
     #[test]
