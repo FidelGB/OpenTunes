@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::{scan, AudioMetadata, DiscoveredFile, MetadataError, ScanError, ScanIssue};
+use crate::{AudioMetadata, DiscoveredFile, MetadataError, ScanError, ScanIssue, scan};
 
 /// One discovered source file together with its extracted media metadata.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,8 +85,10 @@ mod tests {
     impl TestDir {
         fn new() -> Self {
             let id = NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed);
-            let path =
-                std::env::temp_dir().join(format!("opentunes-metadata-scan-{}-{id}", std::process::id()));
+            let path = std::env::temp_dir().join(format!(
+                "opentunes-metadata-scan-{}-{id}",
+                std::process::id()
+            ));
             fs::create_dir_all(&path).expect("create test directory");
             Self(path)
         }
@@ -125,8 +127,14 @@ mod tests {
 
         assert!(outcome.is_complete(), "issues: {:?}", outcome.issues);
         assert_eq!(outcome.files.len(), 2);
-        assert_eq!(outcome.files[0].metadata.artist.as_deref(), Some("Track Artist"));
-        assert_eq!(outcome.files[1].metadata.album_artist.as_deref(), Some("Album Artist"));
+        assert_eq!(
+            outcome.files[0].metadata.artist.as_deref(),
+            Some("Track Artist")
+        );
+        assert_eq!(
+            outcome.files[1].metadata.album_artist.as_deref(),
+            Some("Album Artist")
+        );
     }
 
     #[test]
