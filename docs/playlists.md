@@ -51,3 +51,40 @@ GET /api/playlists/{playlist_id}
 The detail response includes each entry's original source text, position, resolution status, and any M3U EXTINF title/duration. Resolved entries also include catalog track metadata (track ID/title, album title, disc/track number, and catalog duration). Missing entries remain in the response with a null `track_id` and null `track`; the API does not attempt title-based matching.
 
 An unknown playlist ID returns `404` with error code `playlist_not_found`. Both endpoints are read-only and do not contact or modify a connected iPhone.
+
+## Native playlist management API
+
+OpenTunes-native playlists are stored in SQLite and are distinct from file-backed imports. They have no `source_relative_path`. Imported playlists remain read-only through these endpoints so a later re-import cannot silently overwrite user edits.
+
+Create a native playlist with an ordered list of catalog track IDs:
+
+```http
+POST /api/playlists
+Content-Type: application/json
+
+{ "name": "Road Trip", "track_ids": ["track-id-1", "track-id-2", "track-id-1"] }
+```
+
+The `track_ids` array may be omitted or empty. Repeated IDs are preserved as repeated playlist entries. Every supplied track must exist in the catalog, be marked available, and have at least one indexed source file.
+
+Rename a native playlist, replace its ordered entries, or do both:
+
+```http
+PATCH /api/playlists/{playlist_id}
+Content-Type: application/json
+
+{ "name": "Commute", "track_ids": ["track-id-2", "track-id-1"] }
+```
+
+Omit a field to leave it unchanged. An empty `track_ids` array intentionally clears the playlist. Validation and replacement run in one SQLite transaction; if any track is unavailable, the previous name and entries remain unchanged.
+
+Delete a native playlist:
+
+```http
+DELETE /api/playlists/{playlist_id}
+```
+
+Deletion removes only the playlist row and its cascading entry rows. It never deletes catalog tracks, indexed file records, or source media. Attempting to edit or delete a file-backed import returns `409 playlist_read_only`. Unknown IDs return `404 playlist_not_found`; unavailable track IDs return `422 track_not_available`.
+
+These endpoints only manage the local OpenTunes catalog. They do not write M3U/M3U8 files, alter source music, or synchronize anything to an iPhone. Device-side playlist sync remains a separate, unimplemented workflow.
+
