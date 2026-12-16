@@ -907,6 +907,18 @@ mod tests {
     }
 
     #[test]
+    fn list_devices_returns_registered_devices_in_stable_order() {
+        let mut store = StateStore::in_memory().unwrap();
+        store.register_device("hash-a", Some("iPhone A"), "t1").unwrap();
+        store.register_device("hash-b", Some("iPhone B"), "t2").unwrap();
+
+        let devices = store.list_devices().unwrap();
+        assert_eq!(devices.len(), 2);
+        assert_eq!(devices[0].display_name.as_deref(), Some("iPhone A"));
+        assert_eq!(devices[1].display_name.as_deref(), Some("iPhone B"));
+    }
+
+    #[test]
     fn duplicate_sync_idempotency_key_is_rejected() {
         let mut store = StateStore::in_memory().unwrap();
         insert_test_device(&store);

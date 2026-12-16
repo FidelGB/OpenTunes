@@ -4,7 +4,7 @@
 //! an authenticated reverse proxy; pairing endpoints must not be published
 //! directly to an untrusted network.
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result as AnyResult, anyhow};
 use axum::{
     Json, Router,
     extract::State,
@@ -70,7 +70,7 @@ impl IntoResponse for ApiError {
 }
 
 #[tokio::main]
-async fn main() -> Result<()> {
+async fn main() -> AnyResult<()> {
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
@@ -123,7 +123,7 @@ async fn health() -> Json<Value> {
     Json(json!({ "status": "ok", "service": "opentunes" }))
 }
 
-async fn list_devices(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
+async fn list_devices(State(state): State<AppState>) -> std::result::Result<Json<Value>, ApiError> {
     let store = state.store.lock().await;
     let devices = store
         .list_devices()
@@ -135,7 +135,7 @@ async fn list_devices(State(state): State<AppState>) -> Result<Json<Value>, ApiE
 async fn pair_device(
     State(state): State<AppState>,
     Json(request): Json<PairDeviceRequest>,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
+) -> std::result::Result<(StatusCode, Json<Value>), ApiError> {
     let udid = request.udid.trim();
     if udid.is_empty() || udid.len() > 512 || udid.chars().any(char::is_control) {
         return Err(ApiError::new(
