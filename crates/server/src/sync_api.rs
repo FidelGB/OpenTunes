@@ -234,7 +234,6 @@ fn create_private_dir(path: &Path, allowed_root: &Path) -> Result<PathBuf, ApiEr
     Ok(canonical)
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
