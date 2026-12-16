@@ -215,7 +215,7 @@ fn device_json(device: &DeviceRecord) -> Value {
     })
 }
 
-fn load_or_create_host_id(data_dir: &Path) -> Result<String> {
+fn load_or_create_host_id(data_dir: &Path) -> AnyResult<String> {
     let path = data_dir.join("host-id");
     match OpenOptions::new().write(true).create_new(true).open(&path) {
         Ok(mut file) => {

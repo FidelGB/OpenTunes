@@ -5,7 +5,6 @@
 use idevice::{
     IdeviceError, IdeviceService,
     lockdown::LockdownClient,
-    provider::IdeviceProvider,
     usbmuxd::{Connection, UsbmuxdAddr},
 };
 use thiserror::Error;
