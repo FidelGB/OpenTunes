@@ -329,17 +329,17 @@ impl StateStore {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let source_path: Option<String> = tx
+        let (source_path, managed): (Option<String>, i64) = tx
             .query_row(
-                "SELECT source_relative_path FROM playlists WHERE id = ?1",
+                "SELECT source_relative_path, managed FROM playlists WHERE id = ?1",
                 [playlist_id],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?
             .ok_or_else(|| StoreError::PlaylistNotFound {
                 playlist_id: playlist_id.to_owned(),
             })?;
-        if source_path.is_some() {
+        if source_path.is_some() || managed != 1 {
             return Err(StoreError::PlaylistReadOnly {
                 playlist_id: playlist_id.to_owned(),
             });
@@ -379,17 +379,17 @@ impl StateStore {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let source_path: Option<String> = tx
+        let (source_path, managed): (Option<String>, i64) = tx
             .query_row(
-                "SELECT source_relative_path FROM playlists WHERE id = ?1",
+                "SELECT source_relative_path, managed FROM playlists WHERE id = ?1",
                 [playlist_id],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?
             .ok_or_else(|| StoreError::PlaylistNotFound {
                 playlist_id: playlist_id.to_owned(),
             })?;
-        if source_path.is_some() {
+        if source_path.is_some() || managed != 1 {
             return Err(StoreError::PlaylistReadOnly {
                 playlist_id: playlist_id.to_owned(),
             });
