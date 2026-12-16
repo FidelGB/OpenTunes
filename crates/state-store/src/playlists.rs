@@ -141,7 +141,7 @@ impl StateStore {
 pub struct PlaylistRecord {
     pub id: String,
     pub name: String,
-    pub source_relative_path: String,
+    pub source_relative_path: Option<String>,
     pub source_format: String,
     pub parse_status: String,
     pub updated_at: String,
