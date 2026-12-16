@@ -357,6 +357,8 @@ name = "device-manager"
 version = "0.1.0"
 dependencies = [
  "opentunes-core",
+ "sha2",
+ "state-store",
  "thiserror",
 ]
 
