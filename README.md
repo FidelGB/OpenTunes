@@ -48,7 +48,7 @@ Rust, Tokio, Axum, and SQLite form the service foundation. The design reuses `ru
 | Catalog entities and full reconciliation | In progress |
 | rustunes integration | v0.4.0 pinned; typed adapter and durable coordinator scaffolded |
 | End-to-end USB/Wi-Fi sync | Not validated |
-| M3U/M3U8 synchronization | Not implemented |
+| M3U/M3U8 parsing and local import into SQLite | Implemented; device synchronization not implemented |
 | Multi-device recovery | Not validated |
 | Docker images / ARM64 | Not validated |
 
@@ -90,6 +90,7 @@ It listens on `127.0.0.1:8787` by default.
 - `POST /api/devices/pair`: pair one explicitly selected USB-connected iPhone; JSON body `{"udid":"<device-udid>"}`.
 - `GET /api/library`: configured root and active complete scan generation.
 - `POST /api/library/scan`: scan the configured library, extract metadata/fingerprints, persist a scan generation, and reconcile complete generations into artists, albums, tracks, and file observations.
+- `POST /api/playlists/import`: import one `.m3u` or `.m3u8` file by its path relative to the configured music root; entries are resolved only against the catalog and unresolved entries remain explicit.
 
 The scanner requires `ffprobe` and `ffmpeg` on `PATH`. A complete scan is promoted and reconciled transactionally. An incomplete scan is retained for diagnostics but never replaces the active generation or changes the normalized catalog. A missing or unavailable root returns an error and cannot create a deletion snapshot.
 

@@ -6,15 +6,19 @@ use uuid::Uuid;
 
 use library_scanner::MetadataScanOutcome;
 
-pub const SCHEMA_VERSION: u32 = 3;
+pub const SCHEMA_VERSION: u32 = 4;
 const INITIAL_MIGRATION: &str = include_str!("../migrations/0001_initial.sql");
 const SCAN_GENERATIONS_MIGRATION: &str =
     include_str!("../migrations/0002_transactional_scan_generations.sql");
 const CATALOG_RECONCILIATION_MIGRATION: &str =
     include_str!("../migrations/0003_catalog_reconciliation.sql");
+const PLAYLIST_IMPORT_MIGRATION: &str =
+    include_str!("../migrations/0004_playlist_import.sql");
 
 mod reconcile;
+mod playlists;
 pub use reconcile::ReconciliationSummary;
+pub use playlists::{PlaylistImportEntry, PlaylistImportSummary};
 
 #[derive(Debug, Error)]
 pub enum StoreError {
@@ -145,6 +149,13 @@ impl StateStore {
             let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
             tx.execute_batch(CATALOG_RECONCILIATION_MIGRATION)?;
             tx.pragma_update(None, "user_version", 3)?;
+            tx.commit()?;
+        }
+
+        if found < 4 {
+            let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            tx.execute_batch(PLAYLIST_IMPORT_MIGRATION)?;
+            tx.pragma_update(None, "user_version", 4)?;
             tx.commit()?;
         }
 
