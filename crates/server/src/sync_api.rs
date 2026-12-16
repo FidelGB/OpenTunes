@@ -137,7 +137,7 @@ pub(crate) async fn preview_sync(
     // Sync. A Tokio mutex makes the handler future Send without sharing the
     // adapter concurrently; the global writer lease serializes actual runs.
     let adapter = AsyncMutex::new(adapter);
-    let adapter = adapter.lock().await;
+    let mut adapter = adapter.lock().await;
 
     let selection = SelectionOptions::default();
     let sync_request = SyncRequest {
