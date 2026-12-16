@@ -33,6 +33,7 @@ struct ObservedFile {
 impl StateStore {
     /// Atomically reconcile a completed generation that is still active for root_key.
     /// Incomplete, superseded, or foreign-root generations are rejected.
+    /// A complete empty generation is authoritative and removes only this root's file observations.
     pub fn reconcile_active_generation(
         &mut self,
         root_key: &str,
