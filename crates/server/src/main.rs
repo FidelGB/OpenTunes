@@ -113,7 +113,10 @@ async fn main() -> AnyResult<()> {
         .route("/api/library/scan", post(scan_library))
         .route("/api/playlists/import", post(playlist_api::import_playlist))
         .route("/api/playlists", get(playlist_read_api::list_playlists))
-        .route("/api/playlists/{playlist_id}", get(playlist_read_api::get_playlist))
+        .route(
+            "/api/playlists/{playlist_id}",
+            get(playlist_read_api::get_playlist),
+        )
         .with_state(state);
 
     let listener = TcpListener::bind(bind)
