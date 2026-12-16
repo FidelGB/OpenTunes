@@ -11,9 +11,11 @@ axum.workspace = true
 device-manager = { path = "../device-manager" }
 library-scanner = { path = "../library-scanner" }
 playlist-engine = { path = "../playlist-engine" }
+rustunes-adapter = { path = "../rustunes-adapter" }
 serde.workspace = true
 serde_json.workspace = true
 state-store = { path = "../state-store" }
+sync-engine = { path = "../sync-engine" }
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
