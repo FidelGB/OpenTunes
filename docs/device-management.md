@@ -20,8 +20,11 @@ The durable states are `unknown`, `paired`, `unpaired`, and `error`.
 - A connection error cannot downgrade a device already marked paired.
 - State changes use compare-and-set updates to reject stale concurrent results.
 
-Discovery, USB transport, lockdown record access, secret storage, and Bonjour/mDNS
-are not implemented by this layer. No pairing secret is stored in SQLite.
+The `usb_pairing` module now performs explicit USB Lockdown pairing through
+the pinned `idevice` crate, validates the resulting TLS session, and asks
+`usbmuxd` to persist the pairing record. Pairing secrets are not copied into
+SQLite. The backend is not yet wired into the server/API lifecycle. Bonjour/mDNS
+discovery and Wi-Fi transport remain owned by Rustunes.
 
 ## Per-device Apple identity
 
