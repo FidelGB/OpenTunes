@@ -35,6 +35,7 @@ use uuid::Uuid;
 mod playlist_api;
 mod playlist_mutation_api;
 mod playlist_read_api;
+mod sync_api;
 
 #[derive(Clone)]
 pub(crate) struct AppState {
@@ -112,6 +113,7 @@ async fn main() -> AnyResult<()> {
         .route("/api/devices/pair", post(pair_device))
         .route("/api/library", get(library_status))
         .route("/api/library/scan", post(scan_library))
+        .route("/api/sync/preview", post(sync_api::preview_sync))
         .route("/api/playlists/import", post(playlist_api::import_playlist))
         .route(
             "/api/playlists",
