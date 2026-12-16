@@ -5,8 +5,7 @@
 //! this process: do not run two iPhone mutations concurrently.
 
 use anyhow::Result;
-use rustunes::engine::{SyncRequest, SyncResult};
-use rustunes_adapter::RustunesAdapter;
+use rustunes_adapter::{RustunesAdapter, SyncRequest, SyncResult};
 use tokio::sync::{Mutex, MutexGuard};
 
 static GLOBAL_DEVICE_WRITER: Mutex<()> = Mutex::const_new(());
