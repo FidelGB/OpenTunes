@@ -1435,9 +1435,10 @@ dependencies = [
 name = "state-store"
 version = "0.1.0"
 dependencies = [
- "opentunes-core",
+ "library-scanner",
  "rusqlite",
  "thiserror",
+ "uuid",
 ]
 
 [[package]]
