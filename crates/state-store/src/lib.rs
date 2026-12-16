@@ -2,7 +2,7 @@
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use std::{
     path::Path,
-    time::{SystemTime, UNIX_EPOCH},
+    time::UNIX_EPOCH,
 };
 use thiserror::Error;
 use uuid::Uuid;
@@ -20,8 +20,6 @@ pub enum StoreError {
     Database(#[from] rusqlite::Error),
     #[error("database schema version {found} is newer than supported version {supported}")]
     NewerSchema { found: u32, supported: u32 },
-    #[error("scan generation {0} does not exist or is no longer writable")]
-    GenerationNotWritable(String),
 }
 
 pub struct StateStore {
@@ -249,19 +247,21 @@ impl StateStore {
     }
 
     pub fn generation_file_count(&self, generation_id: &str) -> Result<u64, StoreError> {
-        Ok(self.connection.query_row(
+        let count: i64 = self.connection.query_row(
             "SELECT COUNT(*) FROM scan_generation_files WHERE generation_id=?1",
             [generation_id],
             |row| row.get(0),
-        )?)
+        )?;
+        Ok(u64::try_from(count).unwrap_or(0))
     }
 
     pub fn generation_issue_count(&self, generation_id: &str) -> Result<u64, StoreError> {
-        Ok(self.connection.query_row(
+        let count: i64 = self.connection.query_row(
             "SELECT COUNT(*) FROM scan_generation_issues WHERE generation_id=?1",
             [generation_id],
             |row| row.get(0),
-        )?)
+        )?;
+        Ok(u64::try_from(count).unwrap_or(0))
     }
 }
 
@@ -318,6 +318,35 @@ mod tests {
             assert!(store.table_exists(table).unwrap(), "missing {table}");
         }
         assert!(store.foreign_keys_enabled().unwrap());
+    }
+
+    #[test]
+    fn version_one_database_is_upgraded_transactionally() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        StateStore::configure(&connection, false).unwrap();
+        {
+            let tx = connection.transaction().unwrap();
+            tx.execute_batch(INITIAL_MIGRATION).unwrap();
+            tx.pragma_update(None, "user_version", 1).unwrap();
+            tx.commit().unwrap();
+        }
+
+        StateStore::migrate(&mut connection).unwrap();
+
+        let version: u32 = connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+        let exists: bool = connection
+            .query_row(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='library_roots'",
+                [],
+                |_| Ok(true),
+            )
+            .optional()
+            .unwrap()
+            .unwrap_or(false);
+        assert!(exists);
     }
 
     #[test]
