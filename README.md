@@ -31,6 +31,8 @@ Rust, Tokio, Axum, and SQLite form the service foundation. The design reuses `ru
 
 - [Architecture](docs/ARCHITECTURE.md)
 - [Domain model](docs/DOMAIN_MODEL.md)
+- [Upstream integration](docs/UPSTREAM_INTEGRATION.md)
+- [Development and validation](docs/DEVELOPMENT.md)
 
 ## Development status
 
