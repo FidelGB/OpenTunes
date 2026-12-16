@@ -6,6 +6,8 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+library-scanner = { path = "../library-scanner" }
 opentunes-core = { path = "../opentunes-core" }
 rusqlite.workspace = true
 thiserror.workspace = true
+uuid.workspace = true
