@@ -39,9 +39,9 @@ Rust, Tokio, Axum, and SQLite form the service foundation. The design reuses `ru
 | Product goals and safety requirements | Documented |
 | Domain model | Initial design |
 | Rust workspace | Bootstrap |
-| SQLite migrations | Not implemented |
+| SQLite migrations | Initial schema and transactional migration |
 | Scanner and watcher | Not implemented |
-| rustunes integration | Not validated |
+| rustunes integration | v0.4.0 pinned; typed adapter scaffolded, build/device test pending |
 | USB pairing and Wi-Fi sync | Not validated |
 | M3U/M3U8 synchronization | Not implemented |
 | Multi-device recovery | Not implemented |
