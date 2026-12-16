@@ -250,6 +250,156 @@ impl StateStore {
     }
 }
 
+
+/// Insert catalog-backed entries for a native playlist. Duplicate track IDs
+/// are intentional and preserve playlist order.
+fn insert_native_playlist_entries(
+    tx: &rusqlite::Transaction<'_>,
+    playlist_id: &str,
+    track_ids: &[String],
+) -> Result<(), StoreError> {
+    let mut insert = tx.prepare(
+        "INSERT INTO playlist_tracks (
+            playlist_id, position, track_id, source_entry, resolution_status
+         ) VALUES (?1, ?2, ?3, ?4, 'resolved')",
+    )?;
+
+    for (position, track_id) in track_ids.iter().enumerate() {
+        let available: bool = tx.query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM tracks t
+                WHERE t.id = ?1 AND t.availability = 'available'
+                  AND EXISTS (SELECT 1 FROM track_files tf WHERE tf.track_id = t.id)
+             )",
+            [track_id],
+            |row| row.get(0),
+        )?;
+        if !available {
+            return Err(StoreError::PlaylistTrackNotAvailable {
+                track_id: track_id.clone(),
+            });
+        }
+        insert.execute(params![
+            playlist_id,
+            i64::try_from(position).unwrap_or(i64::MAX),
+            track_id,
+            format!("catalog:{track_id}")
+        ])?;
+    }
+    Ok(())
+}
+
+impl StateStore {
+    /// Create an OpenTunes-owned playlist. This does not create or modify an
+    /// M3U file; its entries reference existing, available catalog tracks.
+    pub fn create_native_playlist(
+        &mut self,
+        name: &str,
+        track_ids: &[String],
+        now: &str,
+    ) -> Result<PlaylistDetail, StoreError> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let playlist_id = Uuid::new_v4().to_string();
+        tx.execute(
+            "INSERT INTO playlists (
+                id, name, source_relative_path, source_format, managed,
+                source_hash, parse_status, parse_error, updated_at
+             ) VALUES (?1, ?2, NULL, 'm3u8', 1, NULL, 'valid', NULL, ?3)",
+            params![playlist_id, name, now],
+        )?;
+        insert_native_playlist_entries(&tx, &playlist_id, track_ids)?;
+        tx.commit()?;
+        self.get_playlist(&playlist_id)?
+            .ok_or_else(|| StoreError::PlaylistNotFound {
+                playlist_id,
+            })
+    }
+
+    /// Update a native playlist's name and/or ordered track list. Imported
+    /// file-backed playlists are deliberately immutable through this API.
+    pub fn update_native_playlist(
+        &mut self,
+        playlist_id: &str,
+        name: Option<&str>,
+        track_ids: Option<&[String]>,
+        now: &str,
+    ) -> Result<PlaylistDetail, StoreError> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let source_path: Option<String> = tx
+            .query_row(
+                "SELECT source_relative_path FROM playlists WHERE id = ?1",
+                [playlist_id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or_else(|| StoreError::PlaylistNotFound {
+                playlist_id: playlist_id.to_owned(),
+            })?;
+        if source_path.is_some() {
+            return Err(StoreError::PlaylistReadOnly {
+                playlist_id: playlist_id.to_owned(),
+            });
+        }
+
+        if let Some(name) = name {
+            tx.execute(
+                "UPDATE playlists SET name = ?2, updated_at = ?3 WHERE id = ?1",
+                params![playlist_id, name, now],
+            )?;
+        } else {
+            tx.execute(
+                "UPDATE playlists SET updated_at = ?2 WHERE id = ?1",
+                params![playlist_id, now],
+            )?;
+        }
+
+        if let Some(track_ids) = track_ids {
+            // Validate and insert within the same transaction. Any invalid
+            // track rolls back the attempted replacement in full.
+            tx.execute(
+                "DELETE FROM playlist_tracks WHERE playlist_id = ?1",
+                [playlist_id],
+            )?;
+            insert_native_playlist_entries(&tx, playlist_id, track_ids)?;
+        }
+        tx.commit()?;
+        self.get_playlist(playlist_id)?
+            .ok_or_else(|| StoreError::PlaylistNotFound {
+                playlist_id: playlist_id.to_owned(),
+            })
+    }
+
+    /// Delete only an OpenTunes-owned playlist row and its cascading entries.
+    /// Catalog tracks and source media are never deleted.
+    pub fn delete_native_playlist(&mut self, playlist_id: &str) -> Result<(), StoreError> {
+        let tx = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let source_path: Option<String> = tx
+            .query_row(
+                "SELECT source_relative_path FROM playlists WHERE id = ?1",
+                [playlist_id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or_else(|| StoreError::PlaylistNotFound {
+                playlist_id: playlist_id.to_owned(),
+            })?;
+        if source_path.is_some() {
+            return Err(StoreError::PlaylistReadOnly {
+                playlist_id: playlist_id.to_owned(),
+            });
+        }
+        tx.execute("DELETE FROM playlists WHERE id = ?1", [playlist_id])?;
+        tx.commit()?;
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
