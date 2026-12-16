@@ -16,7 +16,6 @@ use std::{
 use tokio::{runtime::Builder, task::spawn_blocking};
 use uuid::Uuid;
 
-
 #[derive(Debug, Deserialize)]
 pub(crate) struct DeviceReadinessRequest {
     device_id: String,
@@ -66,10 +65,7 @@ pub(crate) async fn inspect_device_readiness(
         .unwrap_or_else(|| PathBuf::from("./data"));
     fs::create_dir_all(&data_dir).map_err(internal_error)?;
     let canonical_data_dir = fs::canonicalize(&data_dir).map_err(internal_error)?;
-    let sync_root = create_private_dir(
-        &canonical_data_dir.join("sync"),
-        &canonical_data_dir,
-    )?;
+    let sync_root = create_private_dir(&canonical_data_dir.join("sync"), &canonical_data_dir)?;
     let canonical_device_state =
         create_private_dir(&sync_root.join(&device.id), &canonical_data_dir)?;
     let locks_dir = create_private_dir(
@@ -82,10 +78,8 @@ pub(crate) async fn inspect_device_readiness(
     )?;
     let device_trace_root =
         create_private_dir(&readiness_root.join(&device.id), &canonical_data_dir)?;
-    let trace_path = create_private_dir(
-        &device_trace_root.join(Uuid::new_v4().to_string()),
-        &canonical_data_dir,
-    )?;
+    // rustunes creates this directory itself and requires it not to exist yet.
+    let trace_path = device_trace_root.join(Uuid::new_v4().to_string());
 
     let adapter = RustunesAdapter::new(AdapterConfig {
         device_identifier: Some(udid),
