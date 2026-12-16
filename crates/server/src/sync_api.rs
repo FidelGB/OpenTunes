@@ -24,6 +24,7 @@ pub(crate) struct SyncPreviewRequest {
     idempotency_key: String,
 }
 
+#[axum::debug_handler]
 pub(crate) async fn preview_sync(
     State(state): State<AppState>,
     Json(request): Json<SyncPreviewRequest>,
