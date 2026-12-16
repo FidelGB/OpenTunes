@@ -20,6 +20,43 @@ validate source root and active catalog generation
 
 The Started transition is committed before calling rustunes. A failed call leaves the rustunes journal untouched; the next rustunes run is responsible for settling any uncertain device session before planning new work.
 
+## HTTP preview API
+
+The server exposes `POST /api/sync/preview`. The request contains the registered
+`device_id`, the transient USB `udid`, and a caller-generated
+`idempotency_key`. The UDID is used only to hash-match the already paired
+device record and configure the USB transport; it is not persisted or returned.
+
+The endpoint is deliberately limited to a non-destructive preflight:
+rustunes receives `dry_run=true` and `add_only=true`. It may read the phone's
+music state to build a plan, but it does not send, remove, or modify tracks.
+There is no execution endpoint in this milestone. A later write endpoint must
+require a separate explicit confirmation and preserve rustunes' ownership and
+recovery checks.
+
+Per-device rustunes state and process locks are stored below
+`OPENTUNES_DATA_DIR` with private directory permissions. The database mutex is
+released while rustunes communicates with the device; the global writer lease
+remains held for the complete operation. The endpoint requires a paired USB
+device and an active complete catalog generation.
+
+Example request:
+
+```http
+POST /api/sync/preview
+Content-Type: application/json
+
+{
+  "device_id": "registered-device-uuid",
+  "udid": "transient-usb-device-identifier",
+  "idempotency_key": "preview-2026-01"
+}
+```
+
+The response reports the durable job and operation IDs, catalog revision,
+preflight/blocked outcome, and skipped-source details. It never reports a
+successful device synchronization because this endpoint is dry-run only.
+
 ## Outcomes
 
 | rustunes outcome | OpenTunes job | Aggregate operation |
@@ -29,7 +66,7 @@ The Started transition is committed before calling rustunes. A failed call leave
 | Blocked | blocked | skipped |
 | Error | failed | failed |
 
-The operation evidence records the rustunes run, plan and journal paths, verification counters, skipped sources, removal count, and whether the catalog generation remained active during the run.
+The operation evidence records the rustunes run, plan and journal paths, verification counters, skipped sources, removal count, and whether the catalog generation remained active during the run. The HTTP preview endpoint returns a safe subset and does not expose private state paths.
 
 ## Safety boundaries
 
