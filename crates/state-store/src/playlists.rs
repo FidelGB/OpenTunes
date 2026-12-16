@@ -116,7 +116,9 @@ impl StateStore {
                 entry.source_entry,
                 resolution_status,
                 entry.display_title,
-                entry.duration_seconds.and_then(|value| i64::try_from(value).ok())
+                entry
+                    .duration_seconds
+                    .and_then(|value| i64::try_from(value).ok())
             ])?;
         }
         drop(insert_entry);
@@ -139,23 +141,32 @@ mod tests {
 
     fn seeded_store() -> StateStore {
         let store = StateStore::in_memory().unwrap();
-        store.connection.execute(
-            "INSERT INTO scan_generations (id, root_key, status, started_at, completed_at)
+        store
+            .connection
+            .execute(
+                "INSERT INTO scan_generations (id, root_key, status, started_at, completed_at)
              VALUES ('generation-1', '/music', 'completed', '1', '2')",
-            [],
-        ).unwrap();
-        store.connection.execute(
-            "INSERT INTO tracks (id, title, created_at, updated_at)
+                [],
+            )
+            .unwrap();
+        store
+            .connection
+            .execute(
+                "INSERT INTO tracks (id, title, created_at, updated_at)
              VALUES ('track-1', 'Song', '1', '1')",
-            [],
-        ).unwrap();
-        store.connection.execute(
-            "INSERT INTO track_files (
+                [],
+            )
+            .unwrap();
+        store
+            .connection
+            .execute(
+                "INSERT INTO track_files (
                 id, track_id, root_key, relative_path, size_bytes,
                 observed_at, scan_generation_id
              ) VALUES ('file-1', 'track-1', '/music', 'Album/song.flac', 100, '2', 'generation-1')",
-            [],
-        ).unwrap();
+                [],
+            )
+            .unwrap();
         store
     }
 
@@ -183,56 +194,104 @@ mod tests {
             },
         ];
 
-        let summary = store.import_playlist(
-            "/music", "Favorites", "Favorites.m3u", "m3u", "fnv1a64:1234",
-            &entries, "3",
-        ).unwrap();
+        let summary = store
+            .import_playlist(
+                "/music",
+                "Favorites",
+                "Favorites.m3u",
+                "m3u",
+                "fnv1a64:1234",
+                &entries,
+                "3",
+            )
+            .unwrap();
 
         assert_eq!(summary.entry_count, 3);
         assert_eq!(summary.resolved_count, 2);
         assert_eq!(summary.missing_count, 1);
-        let rows: Vec<(i64, Option<String>, String, Option<String>, Option<i64>)> = {
-            let mut statement = store.connection.prepare(
+        let rows: Vec<(i64, Option<String>, String, Option<String>, Option<i64>)> =
+            {
+                let mut statement = store.connection.prepare(
                 "SELECT position, track_id, resolution_status, display_title, duration_seconds
                  FROM playlist_tracks WHERE playlist_id = ?1 ORDER BY position",
             ).unwrap();
-            statement.query_map([summary.id.as_str()], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?))
-            }).unwrap().collect::<Result<Vec<_>, _>>().unwrap()
-        };
-        assert_eq!(rows, vec![
-            (0, Some("track-1".into()), "resolved".into(), Some("First title".into()), Some(123)),
-            (1, None, "missing".into(), None, None),
-            (2, Some("track-1".into()), "resolved".into(), Some("Duplicate".into()), None),
-        ]);
+                statement
+                    .query_map([summary.id.as_str()], |row| {
+                        Ok((
+                            row.get(0)?,
+                            row.get(1)?,
+                            row.get(2)?,
+                            row.get(3)?,
+                            row.get(4)?,
+                        ))
+                    })
+                    .unwrap()
+                    .collect::<Result<Vec<_>, _>>()
+                    .unwrap()
+            };
+        assert_eq!(
+            rows,
+            vec![
+                (
+                    0,
+                    Some("track-1".into()),
+                    "resolved".into(),
+                    Some("First title".into()),
+                    Some(123)
+                ),
+                (1, None, "missing".into(), None, None),
+                (
+                    2,
+                    Some("track-1".into()),
+                    "resolved".into(),
+                    Some("Duplicate".into()),
+                    None
+                ),
+            ]
+        );
     }
 
     #[test]
     fn reimport_reuses_playlist_identity_and_replaces_snapshot_atomically() {
         let mut store = seeded_store();
-        let first = store.import_playlist(
-            "/music", "Favorites", "Favorites.m3u", "m3u", "hash-1",
-            &[PlaylistImportEntry {
-                source_entry: "Album/song.flac".into(),
-                relative_path: "Album/song.flac".into(),
-                display_title: None,
-                duration_seconds: None,
-            }],
-            "3",
-        ).unwrap();
-        let second = store.import_playlist(
-            "/music", "Favorites Updated", "Favorites.m3u", "m3u", "hash-2",
-            &[],
-            "4",
-        ).unwrap();
+        let first = store
+            .import_playlist(
+                "/music",
+                "Favorites",
+                "Favorites.m3u",
+                "m3u",
+                "hash-1",
+                &[PlaylistImportEntry {
+                    source_entry: "Album/song.flac".into(),
+                    relative_path: "Album/song.flac".into(),
+                    display_title: None,
+                    duration_seconds: None,
+                }],
+                "3",
+            )
+            .unwrap();
+        let second = store
+            .import_playlist(
+                "/music",
+                "Favorites Updated",
+                "Favorites.m3u",
+                "m3u",
+                "hash-2",
+                &[],
+                "4",
+            )
+            .unwrap();
 
         assert_eq!(first.id, second.id);
         assert_eq!(second.entry_count, 0);
-        let count: i64 = store.connection.query_row(
-            "SELECT COUNT(*) FROM playlist_tracks WHERE playlist_id = ?1",
-            [first.id.as_str()],
-            |row| row.get(0),
-        ).unwrap();
+        let count: i64 = store
+            .connection
+            .query_row(
+                "SELECT COUNT(*) FROM playlist_tracks WHERE playlist_id = ?1",
+                [first.id.as_str()],
+                |row| row.get(0),
+            )
+            .unwrap();
         assert_eq!(count, 0);
     }
 }

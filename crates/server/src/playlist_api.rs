@@ -29,7 +29,11 @@ struct PlaylistApiError {
 
 impl PlaylistApiError {
     fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
-        Self { status, code, message: message.into() }
+        Self {
+            status,
+            code,
+            message: message.into(),
+        }
     }
 }
 
@@ -38,7 +42,8 @@ impl IntoResponse for PlaylistApiError {
         (
             self.status,
             Json(json!({ "error": { "code": self.code, "message": self.message } })),
-        ).into_response()
+        )
+            .into_response()
     }
 }
 
@@ -62,18 +67,29 @@ pub(crate) async fn import_playlist(
         ));
     }
 
-    let format = match relative.extension().and_then(|value| value.to_str()).map(str::to_ascii_lowercase).as_deref() {
+    let format = match relative
+        .extension()
+        .and_then(|value| value.to_str())
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
         Some("m3u") => PlaylistFormat::M3u,
         Some("m3u8") => PlaylistFormat::M3u8,
-        _ => return Err(PlaylistApiError::new(
-            StatusCode::BAD_REQUEST,
-            "unsupported_playlist_format",
-            "Only .m3u and .m3u8 playlists are supported.",
-        )),
+        _ => {
+            return Err(PlaylistApiError::new(
+                StatusCode::BAD_REQUEST,
+                "unsupported_playlist_format",
+                "Only .m3u and .m3u8 playlists are supported.",
+            ));
+        }
     };
 
     let canonical_root = fs::canonicalize(root).map_err(|error| {
-        PlaylistApiError::new(StatusCode::SERVICE_UNAVAILABLE, "music_root_unavailable", error.to_string())
+        PlaylistApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "music_root_unavailable",
+            error.to_string(),
+        )
     })?;
     if !canonical_root.is_dir() {
         return Err(PlaylistApiError::new(
@@ -84,7 +100,11 @@ pub(crate) async fn import_playlist(
     }
 
     let source_path = fs::canonicalize(canonical_root.join(&relative)).map_err(|error| {
-        PlaylistApiError::new(StatusCode::NOT_FOUND, "playlist_not_found", error.to_string())
+        PlaylistApiError::new(
+            StatusCode::NOT_FOUND,
+            "playlist_not_found",
+            error.to_string(),
+        )
     })?;
     if !source_path.starts_with(&canonical_root) {
         return Err(PlaylistApiError::new(
@@ -101,63 +121,94 @@ pub(crate) async fn import_playlist(
         ));
     }
 
-    let relative_text = relative.to_str().ok_or_else(|| {
-        PlaylistApiError::new(StatusCode::BAD_REQUEST, "invalid_playlist_path", "Playlist path must be valid UTF-8.")
-    })?.replace('\\', "/");
+    let relative_text = relative
+        .to_str()
+        .ok_or_else(|| {
+            PlaylistApiError::new(
+                StatusCode::BAD_REQUEST,
+                "invalid_playlist_path",
+                "Playlist path must be valid UTF-8.",
+            )
+        })?
+        .replace('\\', "/");
     let bytes = fs::read(&source_path).map_err(|error| {
-        PlaylistApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "playlist_read_failed", error.to_string())
+        PlaylistApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "playlist_read_failed",
+            error.to_string(),
+        )
     })?;
     let parsed = parse_playlist(&bytes, format, &relative).map_err(|error| {
-        PlaylistApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "invalid_playlist", error.to_string())
+        PlaylistApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_playlist",
+            error.to_string(),
+        )
     })?;
 
-    let entries: Vec<PlaylistImportEntry> = parsed.entries.into_iter().map(|entry| {
-        PlaylistImportEntry {
+    let entries: Vec<PlaylistImportEntry> = parsed
+        .entries
+        .into_iter()
+        .map(|entry| PlaylistImportEntry {
             source_entry: entry.source_entry,
             relative_path: entry.relative_path.to_string_lossy().replace('\\', "/"),
             display_title: entry.title,
             duration_seconds: entry.duration_seconds,
-        }
-    }).collect();
+        })
+        .collect();
 
-    let name = relative.file_stem().and_then(|value| value.to_str()).unwrap_or("Playlist");
+    let name = relative
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .unwrap_or("Playlist");
     let source_hash = source_fingerprint(&bytes);
     let format_name = match format {
         PlaylistFormat::M3u => "m3u",
         PlaylistFormat::M3u8 => "m3u8",
     };
     let mut store = state.store.lock().await;
-    let summary = store.import_playlist(
-        &canonical_root.to_string_lossy(),
-        name,
-        &relative_text,
-        format_name,
-        &source_hash,
-        &entries,
-        &timestamp(),
-    ).map_err(|error| {
-        PlaylistApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "store_error", error.to_string())
-    })?;
+    let summary = store
+        .import_playlist(
+            &canonical_root.to_string_lossy(),
+            name,
+            &relative_text,
+            format_name,
+            &source_hash,
+            &entries,
+            &timestamp(),
+        )
+        .map_err(|error| {
+            PlaylistApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "store_error",
+                error.to_string(),
+            )
+        })?;
 
-    Ok((StatusCode::OK, Json(json!({
-        "playlist": {
-            "id": summary.id,
-            "name": summary.name,
-            "source_relative_path": summary.source_relative_path,
-            "entry_count": summary.entry_count,
-            "resolved_count": summary.resolved_count,
-            "missing_count": summary.missing_count,
-            "parse_status": "valid",
-            "source_hash": source_hash
-        }
-    }))))
+    Ok((
+        StatusCode::OK,
+        Json(json!({
+            "playlist": {
+                "id": summary.id,
+                "name": summary.name,
+                "source_relative_path": summary.source_relative_path,
+                "entry_count": summary.entry_count,
+                "resolved_count": summary.resolved_count,
+                "missing_count": summary.missing_count,
+                "parse_status": "valid",
+                "source_hash": source_hash
+            }
+        })),
+    ))
 }
 
 fn is_safe_relative_path(path: &Path) -> bool {
     !path.as_os_str().is_empty()
         && !path.is_absolute()
         && !path.to_string_lossy().contains('\\')
-        && path.components().all(|component| matches!(component, Component::Normal(_)))
+        && path
+            .components()
+            .all(|component| matches!(component, Component::Normal(_)))
 }
 
 fn source_fingerprint(bytes: &[u8]) -> String {
@@ -193,7 +244,13 @@ mod tests {
 
     #[test]
     fn source_fingerprint_is_stable_and_content_sensitive() {
-        assert_eq!(source_fingerprint(b"playlist"), source_fingerprint(b"playlist"));
-        assert_ne!(source_fingerprint(b"playlist"), source_fingerprint(b"other"));
+        assert_eq!(
+            source_fingerprint(b"playlist"),
+            source_fingerprint(b"playlist")
+        );
+        assert_ne!(
+            source_fingerprint(b"playlist"),
+            source_fingerprint(b"other")
+        );
     }
 }

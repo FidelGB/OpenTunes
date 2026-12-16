@@ -12,13 +12,12 @@ const SCAN_GENERATIONS_MIGRATION: &str =
     include_str!("../migrations/0002_transactional_scan_generations.sql");
 const CATALOG_RECONCILIATION_MIGRATION: &str =
     include_str!("../migrations/0003_catalog_reconciliation.sql");
-const PLAYLIST_IMPORT_MIGRATION: &str =
-    include_str!("../migrations/0004_playlist_import.sql");
+const PLAYLIST_IMPORT_MIGRATION: &str = include_str!("../migrations/0004_playlist_import.sql");
 
-mod reconcile;
 mod playlists;
-pub use reconcile::ReconciliationSummary;
+mod reconcile;
 pub use playlists::{PlaylistImportEntry, PlaylistImportSummary};
+pub use reconcile::ReconciliationSummary;
 
 #[derive(Debug, Error)]
 pub enum StoreError {
