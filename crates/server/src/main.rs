@@ -10,7 +10,7 @@ use axum::{
     extract::State,
     http::StatusCode,
     response::{IntoResponse, Response},
-    routing::{delete, get, patch, post},
+    routing::{get, post},
 };
 use device_manager::{
     DeviceIdentity, DeviceManager, UsbPairingConfig, UsbPairingError, pair_usb_device,
