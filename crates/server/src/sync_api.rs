@@ -101,7 +101,11 @@ pub(crate) async fn inspect_device_readiness(
             .enable_all()
             .build()
             .map_err(anyhow::Error::from)?;
-        runtime.block_on(adapter.check_device(&canonical_device_state, &trace_path))
+        runtime.block_on(sync_engine::inspect_device_readiness(
+            &adapter,
+            &canonical_device_state,
+            &trace_path,
+        ))
     })
     .await
     .map_err(|error| {
