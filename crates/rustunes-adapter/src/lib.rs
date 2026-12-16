@@ -3,14 +3,17 @@
 //! OpenTunes owns scheduling, catalog identity, and policy. rustunes owns the
 //! low-level iPhone Music protocol, device sessions, verification, and its
 //! resumable journal. Never bypass this adapter from domain or API crates.
+use anyhow::Result;
+use rustunes::engine::{Config as EngineConfig, DeviceConfig, Engine};
 use std::{
     ffi::OsString,
     net::IpAddr,
     path::PathBuf,
-    sync::{Arc, atomic::{AtomicBool, Ordering}},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
-use anyhow::Result;
-use rustunes::engine::{Config as EngineConfig, DeviceConfig, Engine};
 
 pub use rustunes::engine::{SyncRequest, SyncResult};
 
@@ -71,7 +74,6 @@ impl RustunesAdapter {
 mod tests {
     use super::*;
 
-    #[test]
     fn adapter_config() -> AdapterConfig {
         AdapterConfig {
             device_identifier: None,
