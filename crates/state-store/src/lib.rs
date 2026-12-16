@@ -188,10 +188,7 @@ impl StateStore {
             .optional()?)
     }
 
-    pub fn device_by_hardware_hash(
-        &self,
-        hash: &str,
-    ) -> Result<Option<DeviceRecord>, StoreError> {
+    pub fn device_by_hardware_hash(&self, hash: &str) -> Result<Option<DeviceRecord>, StoreError> {
         Ok(self
             .connection
             .query_row(
@@ -255,7 +252,13 @@ impl StateStore {
              ON CONFLICT(device_id, entity_kind, entity_id) DO UPDATE SET
                 native_persistent_id=excluded.native_persistent_id,
                 last_confirmed_at=excluded.last_confirmed_at",
-            params![device_id, entity_kind, entity_id, native_persistent_id, confirmed_at],
+            params![
+                device_id,
+                entity_kind,
+                entity_id,
+                native_persistent_id,
+                confirmed_at
+            ],
         )?;
         Ok(())
     }
