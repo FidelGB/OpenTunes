@@ -6,6 +6,9 @@ use sha2::{Digest, Sha256};
 use state_store::{DeviceRecord, StateStore, StoreError};
 use thiserror::Error;
 
+pub mod usb_pairing;
+pub use usb_pairing::{UsbPairingConfig, UsbPairingError, UsbPairingResult, pair_usb_device};
+
 const IDENTITY_DOMAIN: &[u8] = b"opentunes:device-identity:v1\0";
 
 #[derive(Debug, Error)]
