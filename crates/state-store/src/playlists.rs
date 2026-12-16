@@ -416,30 +416,30 @@ mod tests {
         let summary = store
             .import_playlist(
                 "/music",
-            "Favorites",
-            "Playlists/Favorites.m3u8",
-            "m3u8",
-            "fnv1a64:test",
-            &[
-                PlaylistImportEntry {
-                    source_entry: "Album/song.flac".into(),
-                    relative_path: "Album/song.flac".into(),
-                    display_title: Some("EXTINF title".into()),
-                    duration_seconds: Some(240),
-                },
-                PlaylistImportEntry {
-                    source_entry: "not-found.flac".into(),
-                    relative_path: "not-found.flac".into(),
-                    display_title: None,
-                    duration_seconds: None,
-                },
-                PlaylistImportEntry {
-                    source_entry: "Album/song.flac".into(),
-                    relative_path: "Album/song.flac".into(),
-                    display_title: None,
-                    duration_seconds: None,
-                },
-            ],
+                "Favorites",
+                "Playlists/Favorites.m3u8",
+                "m3u8",
+                "fnv1a64:test",
+                &[
+                    PlaylistImportEntry {
+                        source_entry: "Album/song.flac".into(),
+                        relative_path: "Album/song.flac".into(),
+                        display_title: Some("EXTINF title".into()),
+                        duration_seconds: Some(240),
+                    },
+                    PlaylistImportEntry {
+                        source_entry: "not-found.flac".into(),
+                        relative_path: "not-found.flac".into(),
+                        display_title: None,
+                        duration_seconds: None,
+                    },
+                    PlaylistImportEntry {
+                        source_entry: "Album/song.flac".into(),
+                        relative_path: "Album/song.flac".into(),
+                        display_title: None,
+                        duration_seconds: None,
+                    },
+                ],
                 "5",
             )
             .unwrap();
