@@ -115,8 +115,8 @@ fn probe_file_with_tools(
         artist: tag(tags, "artist"),
         album_artist: tag(tags, "album_artist").or_else(|| tag(tags, "albumartist")),
         album: tag(tags, "album"),
-        track_number: tag(tags, "track").and_then(parse_index),
-        disc_number: tag(tags, "disc").and_then(parse_index),
+        track_number: tag(tags, "track").as_deref().and_then(parse_index),
+        disc_number: tag(tags, "disc").as_deref().and_then(parse_index),
         duration_ms,
         audio_fingerprint_sha256: hash,
     })
