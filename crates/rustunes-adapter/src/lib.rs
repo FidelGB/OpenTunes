@@ -1,2 +1,83 @@
-//! OpenTunes-owned boundary around rustunes/music-protocol.
-//! Pin upstream dependencies only after validating APIs and license compatibility.
+//! Safe boundary around the upstream rustunes typed engine.
+//!
+//! OpenTunes owns scheduling, catalog identity, and policy. rustunes owns the
+//! low-level iPhone Music protocol, device sessions, verification, and its
+//! resumable journal. Never bypass this adapter from domain or API crates.
+use std::{
+    ffi::OsString,
+    net::IpAddr,
+    path::PathBuf,
+    sync::{Arc, atomic::{AtomicBool, Ordering}},
+};
+use anyhow::Result;
+use rustunes::engine::{Config as EngineConfig, DeviceConfig, Engine, SyncRequest, SyncResult};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Transport {
+    Usb,
+    Wifi { address: Option<IpAddr> },
+}
+
+#[derive(Debug, Clone)]
+pub struct AdapterConfig {
+    pub device_identifier: Option<String>,
+    pub usbmuxd_socket: Option<OsString>,
+    pub transport: Transport,
+    pub remembered_devices_dir: PathBuf,
+    pub device_locks_dir: PathBuf,
+}
+
+pub struct RustunesAdapter {
+    engine: Engine,
+    cancelled: Arc<AtomicBool>,
+}
+
+impl RustunesAdapter {
+    pub fn new(config: AdapterConfig) -> Result<Self> {
+        let mut device = DeviceConfig::new(config.device_identifier, config.usbmuxd_socket)?;
+        if let Transport::Wifi { address } = config.transport {
+            device = device.over_wifi(address, Some(config.remembered_devices_dir));
+        }
+        device = device.locked_in(Some(config.device_locks_dir));
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let engine = Engine::quiet(EngineConfig {
+            device,
+            deadline: None,
+            cancelled: Arc::clone(&cancelled),
+        });
+        Ok(Self { engine, cancelled })
+    }
+
+    /// Run upstream's verified sync workflow. The caller must serialize all
+    /// writes globally and provide private, persistent state/snapshot/journal paths.
+    pub async fn sync(&self, request: SyncRequest<'_>) -> Result<SyncResult> {
+        self.engine.sync(request).await
+    }
+
+    /// Request cooperative cancellation; reconcile the upstream journal before
+    /// scheduling another write for this device.
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Relaxed);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Relaxed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adapter_config_keeps_transport_explicit() {
+        let config = AdapterConfig {
+            device_identifier: None,
+            usbmuxd_socket: None,
+            transport: Transport::Usb,
+            remembered_devices_dir: PathBuf::from("/state/remembered"),
+            device_locks_dir: PathBuf::from("/state/locks"),
+        };
+        assert_eq!(config.transport, Transport::Usb);
+    }
+}
