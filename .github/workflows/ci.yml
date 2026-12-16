@@ -31,22 +31,18 @@ jobs:
         with:
           components: rustfmt, clippy
 
-      - name: Format sources
-        run: cargo fmt --all
+      - name: Check formatting
+        run: cargo fmt --all -- --check
 
-      - name: Resolve dependencies and check workspace
-        run: cargo check --workspace
+      - name: Check workspace
+        run: cargo check --locked --workspace
 
       - name: Run tests
-        run: cargo test --workspace
+        run: cargo test --locked --workspace
 
       - name: Run Clippy
-        run: cargo clippy --workspace --all-targets
-
-      - name: Export resolved lockfile and formatted server source
-        run: |
-          cat Cargo.lock
-          cat crates/server/src/main.rs
+        run: cargo clippy --locked --workspace --all-targets
 
       - name: Check patch whitespace
-        run: git diff --check
+        if: github.event_name == 'pull_request'
+        run: git diff --check "${{ github.event.pull_request.base.sha }}"...HEAD
