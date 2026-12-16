@@ -57,7 +57,7 @@ fn validate_source_root(source: &Path, root_key: &str) -> Result<()> {
 /// the source of truth for settling an interrupted device session on retry.
 pub async fn synchronize(
     store: &Mutex<StateStore>,
-    adapter: &RustunesAdapter,
+    adapter: &mut RustunesAdapter,
     request: SyncRequest<'_>,
     context: SyncJobContext<'_>,
 ) -> Result<TrackedSyncResult> {
