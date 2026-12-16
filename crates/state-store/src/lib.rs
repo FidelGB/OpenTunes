@@ -43,6 +43,12 @@ pub enum StoreError {
     InvalidSyncJobTransition { job_id: String },
     #[error("device {device_id} was not found")]
     DeviceNotFound { device_id: String },
+    #[error("playlist {playlist_id} was not found")]
+    PlaylistNotFound { playlist_id: String },
+    #[error("playlist {playlist_id} is backed by a source file and is read-only")]
+    PlaylistReadOnly { playlist_id: String },
+    #[error("track {track_id} is not available in the scanned catalog")]
+    PlaylistTrackNotAvailable { track_id: String },
     #[error(
         "invalid pairing-state transition for device {device_id}: expected {expected}, found {found}"
     )]

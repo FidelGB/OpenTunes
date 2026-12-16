@@ -33,6 +33,7 @@ use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
 
 mod playlist_api;
+mod playlist_mutation_api;
 mod playlist_read_api;
 
 #[derive(Clone)]
@@ -112,10 +113,16 @@ async fn main() -> AnyResult<()> {
         .route("/api/library", get(library_status))
         .route("/api/library/scan", post(scan_library))
         .route("/api/playlists/import", post(playlist_api::import_playlist))
-        .route("/api/playlists", get(playlist_read_api::list_playlists))
+        .route(
+            "/api/playlists",
+            get(playlist_read_api::list_playlists)
+                .post(playlist_mutation_api::create_native_playlist),
+        )
         .route(
             "/api/playlists/{playlist_id}",
-            get(playlist_read_api::get_playlist),
+            get(playlist_read_api::get_playlist)
+                .patch(playlist_mutation_api::update_native_playlist)
+                .delete(playlist_mutation_api::delete_native_playlist),
         )
         .with_state(state);
 
