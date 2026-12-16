@@ -250,7 +250,6 @@ impl StateStore {
     }
 }
 
-
 /// Insert catalog-backed entries for a native playlist. Duplicate track IDs
 /// are intentional and preserve playlist order.
 fn insert_native_playlist_entries(
@@ -312,9 +311,7 @@ impl StateStore {
         insert_native_playlist_entries(&tx, &playlist_id, track_ids)?;
         tx.commit()?;
         self.get_playlist(&playlist_id)?
-            .ok_or_else(|| StoreError::PlaylistNotFound {
-                playlist_id,
-            })
+            .ok_or_else(|| StoreError::PlaylistNotFound { playlist_id })
     }
 
     /// Update a native playlist's name and/or ordered track list. Imported
@@ -640,28 +637,29 @@ mod tests {
         assert_eq!(created.entries[1].position, 1);
 
         let updated = store
-            .update_native_playlist(
-                &created.playlist.id,
-                Some("Commute"),
-                Some(&[]),
-                "11",
-            )
+            .update_native_playlist(&created.playlist.id, Some("Commute"), Some(&[]), "11")
             .unwrap();
         assert_eq!(updated.playlist.name, "Commute");
         assert!(updated.entries.is_empty());
 
         store.delete_native_playlist(&created.playlist.id).unwrap();
         assert!(store.get_playlist(&created.playlist.id).unwrap().is_none());
-        let track_count: i64 = store.connection.query_row(
-            "SELECT COUNT(*) FROM tracks WHERE id='track-1'",
-            [],
-            |row| row.get(0),
-        ).unwrap();
-        let file_count: i64 = store.connection.query_row(
-            "SELECT COUNT(*) FROM track_files WHERE id='file-1'",
-            [],
-            |row| row.get(0),
-        ).unwrap();
+        let track_count: i64 = store
+            .connection
+            .query_row(
+                "SELECT COUNT(*) FROM tracks WHERE id='track-1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let file_count: i64 = store
+            .connection
+            .query_row(
+                "SELECT COUNT(*) FROM track_files WHERE id='file-1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
         assert_eq!(track_count, 1);
         assert_eq!(file_count, 1);
     }
