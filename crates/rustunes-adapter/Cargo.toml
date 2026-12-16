@@ -4,7 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+
 [dependencies]
-async-trait.workspace = true
+anyhow.workspace = true
 opentunes-core = { path = "../opentunes-core" }
+rustunes = { git = "https://github.com/fbiba/rustunes.git", rev = "1cfb4db3e598515e43d101891d53c71943461d89" }
 thiserror.workspace = true
+tokio.workspace = true
