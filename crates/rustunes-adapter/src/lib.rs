@@ -10,7 +10,9 @@ use std::{
     sync::{Arc, atomic::{AtomicBool, Ordering}},
 };
 use anyhow::Result;
-use rustunes::engine::{Config as EngineConfig, DeviceConfig, Engine, SyncRequest, SyncResult};
+use rustunes::engine::{Config as EngineConfig, DeviceConfig, Engine};
+
+pub use rustunes::engine::{SyncRequest, SyncResult};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Transport {
