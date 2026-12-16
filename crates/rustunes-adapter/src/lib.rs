@@ -55,7 +55,7 @@ impl RustunesAdapter {
 
     /// Run upstream's verified sync workflow. The caller must serialize all
     /// writes globally and provide private, persistent state/snapshot/journal paths.
-    pub async fn sync(&self, request: SyncRequest<'_>) -> Result<SyncResult> {
+    pub async fn sync(&mut self, request: SyncRequest<'_>) -> Result<SyncResult> {
         self.engine.sync(request).await
     }
 
