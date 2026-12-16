@@ -12,7 +12,6 @@ use serde_json::{Value, json};
 use std::{
     env, fs,
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 #[derive(Debug, Deserialize)]
@@ -28,10 +27,7 @@ pub(crate) async fn preview_sync(
     State(state): State<AppState>,
     Json(request): Json<SyncPreviewRequest>,
 ) -> Result<Json<Value>, ApiError> {
-    if request.idempotency_key.trim().is_empty()
-        || request.idempotency_key.len() > 128
-        || request.idempotency_key.chars().any(char::is_control)
-    {
+    if !valid_idempotency_key(&request.idempotency_key) {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
             "invalid_idempotency_key",
@@ -116,6 +112,14 @@ pub(crate) async fn preview_sync(
     create_private_dir(&sync_root)?;
     create_private_dir(&device_state_dir)?;
     create_private_dir(&device_locks_dir)?;
+    let canonical_device_locks = fs::canonicalize(&device_locks_dir).map_err(internal_error)?;
+    if !canonical_device_locks.starts_with(&canonical_data_dir) {
+        return Err(ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "unsafe_lock_path",
+            "The device lock path escapes OPENTUNES_DATA_DIR.",
+        ));
+    }
 
     // Refuse a pre-existing path that escapes the private OpenTunes data root.
     let canonical_device_state = fs::canonicalize(&device_state_dir).map_err(internal_error)?;
@@ -134,7 +138,7 @@ pub(crate) async fn preview_sync(
         remembered_devices_dir: env::var_os("OPENTUNES_REMEMBERED_DEVICES_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("/var/lib/lockdown")),
-        device_locks_dir,
+        device_locks_dir: canonical_device_locks,
     })
     .map_err(|error| {
         ApiError::new(
@@ -207,6 +211,10 @@ pub(crate) async fn preview_sync(
     })))
 }
 
+fn valid_idempotency_key(value: &str) -> bool {
+    !value.trim().is_empty() && value.len() <= 128 && !value.chars().any(char::is_control)
+}
+
 fn store_error(error: impl std::fmt::Display) -> ApiError {
     ApiError::new(
         StatusCode::INTERNAL_SERVER_ERROR,
@@ -233,11 +241,17 @@ fn create_private_dir(path: &Path) -> Result<(), ApiError> {
     Ok(())
 }
 
-#[allow(dead_code)]
-fn _timestamp() -> String {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis()
-        .to_string()
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn idempotency_key_is_bounded_and_rejects_controls() {
+        assert!(valid_idempotency_key("preview-001"));
+        assert!(!valid_idempotency_key(""));
+        assert!(!valid_idempotency_key("   "));
+        assert!(!valid_idempotency_key("bad\nkey"));
+        assert!(!valid_idempotency_key(&"x".repeat(129)));
+    }
 }
