@@ -35,15 +35,7 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Check workspace
-        run: cargo check --workspace
-
-      - name: Dump generated lockfile for dependency resolution
-        if: always()
-        run: |
-          echo LOCKFILE_BASE64_BEGIN
-          base64 -w0 Cargo.lock
-          echo
-          echo LOCKFILE_BASE64_END
+        run: cargo check --locked --workspace
 
       - name: Run tests
         run: cargo test --locked --workspace
