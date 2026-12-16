@@ -179,18 +179,31 @@ async fn library_status(
             error.to_string(),
         )
     })?;
-    let (active_status, file_count, issue_count) = if let Some(id) = active_generation_id.as_deref() {
-        let status = store.generation_status(id).map_err(|error| {
-            ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "store_error", error.to_string())
-        })?;
-        let files = store.generation_file_count(id).map_err(|error| {
-            ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "store_error", error.to_string())
-        })?;
-        let issues = store.generation_issue_count(id).map_err(|error| {
-            ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "store_error", error.to_string())
-        })?;
-        (status, files, issues)
-    } else {
+    let (active_status, file_count, issue_count) =
+        if let Some(id) = active_generation_id.as_deref() {
+            let status = store.generation_status(id).map_err(|error| {
+                ApiError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "store_error",
+                    error.to_string(),
+                )
+            })?;
+            let files = store.generation_file_count(id).map_err(|error| {
+                ApiError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "store_error",
+                    error.to_string(),
+                )
+            })?;
+            let issues = store.generation_issue_count(id).map_err(|error| {
+                ApiError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "store_error",
+                    error.to_string(),
+                )
+            })?;
+            (status, files, issues)
+        } else {
         (None, 0, 0)
     };
 
@@ -205,9 +218,7 @@ async fn library_status(
     })))
 }
 
-async fn scan_library(
-    State(state): State<AppState>,
-) -> std::result::Result<Json<Value>, ApiError> {
+async fn scan_library(State(state): State<AppState>) -> std::result::Result<Json<Value>, ApiError> {
     let root = state.music_root.clone().ok_or_else(|| {
         ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -242,10 +253,12 @@ async fn scan_library(
     let issues: Vec<Value> = outcome
         .issues
         .iter()
-        .map(|issue| json!({
-            "path": issue.path.to_string_lossy(),
-            "message": issue.message
-        }))
+        .map(|issue| {
+            json!({
+                "path": issue.path.to_string_lossy(),
+                "message": issue.message
+            })
+        })
         .collect();
     let started_at = timestamp();
     let completed_at = timestamp();
@@ -500,12 +513,17 @@ mod tests {
         assert_eq!(response.0["file_count"], 0);
         assert_eq!(response.0["promoted"], true);
 
-        let root_key = fs::canonicalize(&root).unwrap().to_string_lossy().into_owned();
-        let active = state.store.lock().await.active_generation_id(&root_key).unwrap();
-        assert_eq!(
-            active.as_deref(),
-            response.0["generation_id"].as_str()
-        );
+        let root_key = fs::canonicalize(&root)
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        let active = state
+            .store
+            .lock()
+            .await
+            .active_generation_id(&root_key)
+            .unwrap();
+        assert_eq!(active.as_deref(), response.0["generation_id"].as_str());
         fs::remove_dir_all(root).unwrap();
     }
 }
