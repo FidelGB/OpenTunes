@@ -65,7 +65,7 @@ pub async fn synchronize(
 
     validate_source_root(request.source, context.root_key)?;
     let handle = {
-        let mut store = store.lock().await;
+        let store = store.lock().await;
         let active = store.active_generation_id(context.root_key)?;
         ensure!(
             active.as_deref() == Some(context.catalog_revision),
