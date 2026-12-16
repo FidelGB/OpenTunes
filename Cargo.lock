@@ -1297,6 +1297,7 @@ dependencies = [
  "anyhow",
  "axum",
  "device-manager",
+ "library-scanner",
  "serde",
  "serde_json",
  "state-store",
