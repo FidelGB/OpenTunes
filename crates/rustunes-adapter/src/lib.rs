@@ -8,7 +8,7 @@ use rustunes::engine::{Config as EngineConfig, DeviceConfig, Engine};
 use std::{
     ffi::OsString,
     net::IpAddr,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -67,6 +67,12 @@ impl RustunesAdapter {
 
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::Relaxed)
+    }
+
+    /// Inspect the connected phone's sync readiness without mutating it.
+    /// The trace directory must be new and private to this inspection.
+    pub async fn check_device(&self, state: &Path, trace: &Path) -> Result<serde_json::Value> {
+        self.engine.check_device(state, trace).await
     }
 }
 
