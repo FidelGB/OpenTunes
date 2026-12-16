@@ -21,7 +21,7 @@ pub(crate) struct ImportPlaylistRequest {
 }
 
 #[derive(Debug)]
-struct PlaylistApiError {
+pub(crate) struct PlaylistApiError {
     status: StatusCode,
     code: &'static str,
     message: String,
