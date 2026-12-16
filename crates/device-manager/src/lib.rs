@@ -139,6 +139,18 @@ mod tests {
     }
 
     #[test]
+    fn native_identifiers_are_scoped_to_each_device() {
+        let mut store = StateStore::in_memory().unwrap();
+        let first = DeviceManager::register(&mut store, &identity("serial-1"), None, "t1").unwrap();
+        let second = DeviceManager::register(&mut store, &identity("serial-2"), None, "t1").unwrap();
+        store.map_device_entity(&first.id, "track", "track-a", "apple-42", "t2").unwrap();
+        store.map_device_entity(&second.id, "track", "track-b", "apple-42", "t2").unwrap();
+        assert_eq!(store.device_native_id(&first.id, "track", "track-a").unwrap().as_deref(), Some("apple-42"));
+        assert_eq!(store.device_native_id(&second.id, "track", "track-b").unwrap().as_deref(), Some("apple-42"));
+        assert!(store.map_device_entity(&first.id, "track", "track-b", "apple-42", "t3").is_err());
+    }
+
+    #[test]
     fn pairing_requires_verified_and_ordered_transitions() {
         let mut store = StateStore::in_memory().unwrap();
         let device = DeviceManager::register(&mut store, &identity("serial-123"), None, "t1").unwrap();
