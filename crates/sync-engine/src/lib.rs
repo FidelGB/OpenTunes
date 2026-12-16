@@ -157,6 +157,17 @@ pub async fn synchronize(
     })
 }
 
+/// Inspect device readiness under the same process-wide writer lease as sync.
+/// This prevents a diagnostic capture from racing a device mutation.
+pub async fn inspect_device_readiness(
+    adapter: &RustunesAdapter,
+    state: &Path,
+    trace: &Path,
+) -> Result<serde_json::Value> {
+    let _lease: MutexGuard<'static, ()> = GLOBAL_DEVICE_WRITER.lock().await;
+    adapter.check_device(state, trace).await
+}
+
 fn timestamp() -> String {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

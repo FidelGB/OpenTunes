@@ -14,6 +14,121 @@ use std::{
     path::{Path, PathBuf},
 };
 use tokio::{runtime::Builder, task::spawn_blocking};
+use uuid::Uuid;
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct DeviceReadinessRequest {
+    device_id: String,
+    /// Transient USB identifier used only to verify the paired device.
+    udid: String,
+}
+
+/// Read-only inspection of the phone's current Music sync readiness.
+/// This never invokes rustunes recovery or sends a device mutation.
+pub(crate) async fn inspect_device_readiness(
+    State(state): State<AppState>,
+    Json(request): Json<DeviceReadinessRequest>,
+) -> Result<Json<Value>, ApiError> {
+    let udid = request.udid.trim().to_owned();
+    let identity = DeviceIdentity::from_transport_identifier(&udid).map_err(|_| {
+        ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_device_identifier",
+            "The supplied device identifier is invalid.",
+        )
+    })?;
+
+    let device = {
+        let store = state.store.lock().await;
+        store
+            .device_by_hardware_hash(identity.digest())
+            .map_err(store_error)?
+            .filter(|device| device.id == request.device_id)
+            .ok_or_else(|| {
+                ApiError::new(
+                    StatusCode::NOT_FOUND,
+                    "device_not_found",
+                    "The supplied identifier does not match the registered device.",
+                )
+            })?
+    };
+    if device.pairing_state != "paired" {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "device_not_paired",
+            "The device must complete verified USB pairing before readiness inspection.",
+        ));
+    }
+
+    let data_dir = env::var_os("OPENTUNES_DATA_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("./data"));
+    fs::create_dir_all(&data_dir).map_err(internal_error)?;
+    let canonical_data_dir = fs::canonicalize(&data_dir).map_err(internal_error)?;
+    let sync_root = create_private_dir(&canonical_data_dir.join("sync"), &canonical_data_dir)?;
+    let canonical_device_state =
+        create_private_dir(&sync_root.join(&device.id), &canonical_data_dir)?;
+    let locks_dir = create_private_dir(
+        &canonical_data_dir.join("device-locks"),
+        &canonical_data_dir,
+    )?;
+    let readiness_root =
+        create_private_dir(&canonical_data_dir.join("readiness"), &canonical_data_dir)?;
+    let device_trace_root =
+        create_private_dir(&readiness_root.join(&device.id), &canonical_data_dir)?;
+    // rustunes creates this directory itself and requires it not to exist yet.
+    let trace_path = device_trace_root.join(Uuid::new_v4().to_string());
+
+    let adapter = RustunesAdapter::new(AdapterConfig {
+        device_identifier: Some(udid),
+        usbmuxd_socket: env::var_os("OPENTUNES_USBMUXD_SOCKET"),
+        transport: Transport::Usb,
+        remembered_devices_dir: env::var_os("OPENTUNES_REMEMBERED_DEVICES_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/var/lib/lockdown")),
+        device_locks_dir: locks_dir,
+    })
+    .map_err(|error| {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "sync_engine_unavailable",
+            error.to_string(),
+        )
+    })?;
+
+    let readiness = spawn_blocking(move || {
+        let runtime = Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(anyhow::Error::from)?;
+        runtime.block_on(sync_engine::inspect_device_readiness(
+            &adapter,
+            &canonical_device_state,
+            &trace_path,
+        ))
+    })
+    .await
+    .map_err(|error| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "readiness_worker_failed",
+            error.to_string(),
+        )
+    })?
+    .map_err(|error| {
+        ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "device_readiness_failed",
+            format!("{error:#}"),
+        )
+    })?;
+
+    Ok(Json(json!({
+        "device_id": device.id,
+        "readiness": readiness,
+        "read_only": true
+    })))
+}
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct SyncPreviewRequest {

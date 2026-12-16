@@ -110,6 +110,10 @@ async fn main() -> AnyResult<()> {
     let app = Router::new()
         .route("/health", get(health))
         .route("/api/devices", get(list_devices))
+        .route(
+            "/api/devices/readiness",
+            post(sync_api::inspect_device_readiness),
+        )
         .route("/api/devices/pair", post(pair_device))
         .route("/api/library", get(library_status))
         .route("/api/library/scan", post(scan_library))

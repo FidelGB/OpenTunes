@@ -9,5 +9,6 @@ repository.workspace = true
 anyhow.workspace = true
 opentunes-core = { path = "../opentunes-core" }
 rustunes = { git = "https://github.com/fbiba/rustunes.git", rev = "1cfb4db3e598515e43d101891d53c71943461d89" }
+serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
