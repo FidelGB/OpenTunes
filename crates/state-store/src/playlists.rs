@@ -135,6 +135,120 @@ impl StateStore {
     }
 }
 
+
+/// Public read model for an imported playlist.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaylistRecord {
+    pub id: String,
+    pub name: String,
+    pub source_relative_path: String,
+    pub source_format: String,
+    pub parse_status: String,
+    pub updated_at: String,
+    pub entry_count: u64,
+    pub resolved_count: u64,
+    pub missing_count: u64,
+}
+
+/// One ordered playlist entry with catalog metadata when it resolves.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaylistTrackRecord {
+    pub position: u64,
+    pub track_id: Option<String>,
+    pub source_entry: String,
+    pub resolution_status: String,
+    pub display_title: Option<String>,
+    pub duration_seconds: Option<u64>,
+    pub track_title: Option<String>,
+    pub album_title: Option<String>,
+    pub disc_number: Option<u64>,
+    pub track_number: Option<u64>,
+    pub duration_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlaylistDetail {
+    pub playlist: PlaylistRecord,
+    pub entries: Vec<PlaylistTrackRecord>,
+}
+
+fn playlist_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<PlaylistRecord> {
+    Ok(PlaylistRecord {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        source_relative_path: row.get(2)?,
+        source_format: row.get(3)?,
+        parse_status: row.get(4)?,
+        updated_at: row.get(5)?,
+        entry_count: row.get::<_, i64>(6)?.max(0) as u64,
+        resolved_count: row.get::<_, i64>(7)?.max(0) as u64,
+        missing_count: row.get::<_, i64>(8)?.max(0) as u64,
+    })
+}
+
+const PLAYLIST_SELECT: &str = "
+    SELECT p.id, p.name, p.source_relative_path, p.source_format,
+           p.parse_status, p.updated_at,
+           COUNT(pt.position),
+           COALESCE(SUM(CASE WHEN pt.resolution_status='resolved' THEN 1 ELSE 0 END), 0),
+           COALESCE(SUM(CASE WHEN pt.resolution_status='missing' THEN 1 ELSE 0 END), 0)
+    FROM playlists p
+    LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id
+";
+
+impl StateStore {
+    /// List imported playlists with persisted resolution counters.
+    pub fn list_playlists(&self) -> Result<Vec<PlaylistRecord>, StoreError> {
+        let sql = format!("{PLAYLIST_SELECT} GROUP BY p.id ORDER BY p.name COLLATE NOCASE, p.id");
+        let mut statement = self.connection.prepare(&sql)?;
+        let rows = statement.query_map([], playlist_from_row)?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    /// Read one playlist and its entries in source order. Missing catalog
+    /// entries remain visible and are never guessed from their text metadata.
+    pub fn get_playlist(&self, playlist_id: &str) -> Result<Option<PlaylistDetail>, StoreError> {
+        let sql = format!("{PLAYLIST_SELECT} WHERE p.id = ?1 GROUP BY p.id");
+        let playlist = self.connection.query_row(&sql, [playlist_id], playlist_from_row)
+            .optional()?;
+        let Some(playlist) = playlist else {
+            return Ok(None);
+        };
+
+        let mut statement = self.connection.prepare(
+            "SELECT pt.position, pt.track_id, pt.source_entry, pt.resolution_status,
+                    pt.display_title, pt.duration_seconds, t.title, a.title,
+                    t.disc_number, t.track_number, t.duration_ms
+             FROM playlist_tracks pt
+             LEFT JOIN tracks t ON t.id = pt.track_id
+             LEFT JOIN albums a ON a.id = t.album_id
+             WHERE pt.playlist_id = ?1
+             ORDER BY pt.position",
+        )?;
+        let rows = statement.query_map([playlist_id], |row| {
+            let duration_seconds: Option<i64> = row.get(5)?;
+            let disc_number: Option<i64> = row.get(8)?;
+            let track_number: Option<i64> = row.get(9)?;
+            let duration_ms: Option<i64> = row.get(10)?;
+            Ok(PlaylistTrackRecord {
+                position: row.get::<_, i64>(0)?.max(0) as u64,
+                track_id: row.get(1)?,
+                source_entry: row.get(2)?,
+                resolution_status: row.get(3)?,
+                display_title: row.get(4)?,
+                duration_seconds: duration_seconds.and_then(|value| u64::try_from(value).ok()),
+                track_title: row.get(6)?,
+                album_title: row.get(7)?,
+                disc_number: disc_number.and_then(|value| u64::try_from(value).ok()),
+                track_number: track_number.and_then(|value| u64::try_from(value).ok()),
+                duration_ms: duration_ms.and_then(|value| u64::try_from(value).ok()),
+            })
+        })?;
+        let entries = rows.collect::<Result<Vec<_>, _>>()?;
+        Ok(Some(PlaylistDetail { playlist, entries }))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
