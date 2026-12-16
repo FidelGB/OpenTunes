@@ -179,31 +179,31 @@ async fn library_status(
             error.to_string(),
         )
     })?;
-    let (active_status, file_count, issue_count) =
-        if let Some(id) = active_generation_id.as_deref() {
-            let status = store.generation_status(id).map_err(|error| {
-                ApiError::new(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "store_error",
-                    error.to_string(),
-                )
-            })?;
-            let files = store.generation_file_count(id).map_err(|error| {
-                ApiError::new(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "store_error",
-                    error.to_string(),
-                )
-            })?;
-            let issues = store.generation_issue_count(id).map_err(|error| {
-                ApiError::new(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "store_error",
-                    error.to_string(),
-                )
-            })?;
-            (status, files, issues)
-        } else {
+    let (active_status, file_count, issue_count) = if let Some(id) = active_generation_id.as_deref()
+    {
+        let status = store.generation_status(id).map_err(|error| {
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "store_error",
+                error.to_string(),
+            )
+        })?;
+        let files = store.generation_file_count(id).map_err(|error| {
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "store_error",
+                error.to_string(),
+            )
+        })?;
+        let issues = store.generation_issue_count(id).map_err(|error| {
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "store_error",
+                error.to_string(),
+            )
+        })?;
+        (status, files, issues)
+    } else {
         (None, 0, 0)
     };
 
