@@ -16,7 +16,9 @@ const PLAYLIST_IMPORT_MIGRATION: &str = include_str!("../migrations/0004_playlis
 
 mod playlists;
 mod reconcile;
-pub use playlists::{PlaylistImportEntry, PlaylistImportSummary};
+pub use playlists::{
+    PlaylistDetail, PlaylistImportEntry, PlaylistImportSummary, PlaylistRecord, PlaylistTrackRecord,
+};
 pub use reconcile::ReconciliationSummary;
 
 #[derive(Debug, Error)]
