@@ -84,6 +84,12 @@ impl StateStore {
             rows.collect::<Result<Vec<_>, _>>()?
         };
 
+        let previous_track_ids = {
+            let mut stmt = tx.prepare("SELECT DISTINCT track_id FROM track_files WHERE root_key = ?1")?;
+            let rows = stmt.query_map([root_key], |row| row.get::<_, String>(0))?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+
         let mut summary = ReconciliationSummary {
             files_seen: files.len(),
             ..ReconciliationSummary::default()
@@ -192,19 +198,25 @@ impl StateStore {
         )?;
         summary.files_removed = usize::try_from(tx.changes()).unwrap_or(0);
 
-        let missing_count: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM tracks
-             WHERE availability = 'available'
-               AND NOT EXISTS (SELECT 1 FROM track_files WHERE track_files.track_id = tracks.id)",
-            [], |row| row.get(0)
-        )?;
-        tx.execute(
-            "UPDATE tracks SET availability = CASE
-               WHEN EXISTS (SELECT 1 FROM track_files WHERE track_files.track_id = tracks.id)
-               THEN 'available' ELSE 'missing' END",
-            [],
-        )?;
-        summary.tracks_marked_missing = usize::try_from(missing_count).unwrap_or(0);
+        for track_id in previous_track_ids {
+            tx.execute(
+                "UPDATE tracks SET availability = CASE
+                   WHEN EXISTS (SELECT 1 FROM track_files WHERE track_files.track_id = tracks.id)
+                   THEN 'available' ELSE 'missing' END
+                 WHERE id = ?1 AND availability != CASE
+                   WHEN EXISTS (SELECT 1 FROM track_files WHERE track_files.track_id = tracks.id)
+                   THEN 'available' ELSE 'missing' END",
+                [&track_id],
+            )?;
+            let missing: bool = tx.query_row(
+                "SELECT availability = 'missing' FROM tracks WHERE id = ?1",
+                [&track_id],
+                |row| row.get(0),
+            )?;
+            if missing && tx.changes() > 0 {
+                summary.tracks_marked_missing += 1;
+            }
+        }
 
         tx.commit()?;
         Ok(summary)
@@ -272,10 +284,15 @@ fn find_or_create_album(
         params![id, title, now],
     )?;
     if let Some(artist_id) = artist_id {
+        let credit_name: String = tx.query_row(
+            "SELECT name FROM artists WHERE id = ?1",
+            [artist_id],
+            |row| row.get(0),
+        )?;
         tx.execute(
             "INSERT INTO album_artists (album_id, artist_id, position, credit_name, role)
              VALUES (?1, ?2, 0, ?3, 'primary')",
-            params![id, artist_id, title],
+            params![id, artist_id, credit_name],
         )?;
     }
     Ok((id, true))
