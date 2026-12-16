@@ -466,6 +466,15 @@ mod tests {
         }
     }
 
+    fn insert_test_device(store: &StateStore) {
+        store.connection.execute(
+            "INSERT INTO devices (
+                id, hardware_identifier_hash, pairing_state, created_at, updated_at
+             ) VALUES ('device-1', 'sha256-device-1', 'paired', 'now', 'now')",
+            [],
+        ).unwrap();
+    }
+
     #[test]
     fn initial_and_scan_generation_migrations_create_required_tables() {
         let store = StateStore::in_memory().expect("store should open");
@@ -590,4 +599,64 @@ mod tests {
         );
         assert_eq!(store.generation_file_count(&generation).unwrap(), 0);
     }
+    
+    #[test]
+    fn sync_job_requires_the_current_active_catalog_revision() {
+        let mut store = StateStore::in_memory().unwrap();
+        insert_test_device(&store);
+        let generation = store.persist_scan_generation(
+            "/music", "start", "finish", &outcome(&["song.flac"], vec![])
+        ).unwrap();
+        let result = store.create_sync_job(
+            "device-1", "/music", "stale-generation", "sync-1", "created", true
+        );
+        assert!(matches!(result, Err(StoreError::CatalogRevisionNotActive { .. })));
+        assert_eq!(count(&store, "SELECT COUNT(*) FROM sync_jobs"), 0);
+        assert_eq!(store.active_generation_id("/music").unwrap().as_deref(), Some(generation.as_str()));
+    }
+
+    #[test]
+    fn sync_job_and_operation_follow_durable_lifecycle() {
+        let mut store = StateStore::in_memory().unwrap();
+        insert_test_device(&store);
+        let generation = store.persist_scan_generation(
+            "/music", "start", "finish", &outcome(&["song.flac"], vec![])
+        ).unwrap();
+        let handle = store.create_sync_job(
+            "device-1", "/music", &generation, "sync-idempotency-1", "created", true
+        ).unwrap();
+
+        assert_eq!(store.sync_job_status(&handle.job_id).unwrap().as_deref(), Some("planning"));
+        assert_eq!(store.sync_operation_status(&handle.operation_id).unwrap().as_deref(), Some("prepared"));
+        store.start_sync_job(&handle, "started").unwrap();
+        assert_eq!(store.sync_job_status(&handle.job_id).unwrap().as_deref(), Some("running"));
+        assert_eq!(store.sync_operation_status(&handle.operation_id).unwrap().as_deref(), Some("started"));
+
+        store.finish_sync_job(
+            &handle,
+            SyncJobDisposition::Completed,
+            "completed",
+            r#"{"authority":"rustunes","verified":true}"#,
+            None,
+        ).unwrap();
+        assert_eq!(store.sync_job_status(&handle.job_id).unwrap().as_deref(), Some("completed"));
+        assert_eq!(store.sync_operation_status(&handle.operation_id).unwrap().as_deref(), Some("verified"));
+    }
+
+    #[test]
+    fn duplicate_sync_idempotency_key_is_rejected() {
+        let mut store = StateStore::in_memory().unwrap();
+        insert_test_device(&store);
+        let generation = store.persist_scan_generation(
+            "/music", "start", "finish", &outcome(&["song.flac"], vec![])
+        ).unwrap();
+        store.create_sync_job(
+            "device-1", "/music", &generation, "same-key", "created", false
+        ).unwrap();
+        assert!(store.create_sync_job(
+            "device-1", "/music", &generation, "same-key", "created", false
+        ).is_err());
+        assert_eq!(count(&store, "SELECT COUNT(*) FROM sync_jobs"), 1);
+    }
+
 }
