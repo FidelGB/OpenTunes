@@ -40,4 +40,4 @@ The operation evidence records the rustunes run, plan and journal paths, verific
 - A mirror request may be destructive; the operation is marked destructive unless the request is add-only. rustunes' own ownership journal and confirmation policy remain authoritative for individual removals.
 - OpenTunes currently stores one aggregate `rustunes_sync` operation per job. The individual track decisions and native attempts are owned by rustunes' plan and journal. OpenTunes does not claim per-track verification from an aggregate result.
 
-This coordinator is an application boundary, not a replacement for rustunes' protocol, journal, or recovery engine.
+Catalog revision is the scan-generation UUID stored in OpenTunes. It is checked before job creation and checked again after rustunes returns; if the active generation changed mid-run, the evidence reports that fact rather than relabeling the device result as a sync of the newer catalog.\n\nThis coordinator is an application boundary, not a replacement for rustunes' protocol, journal, or recovery engine.
