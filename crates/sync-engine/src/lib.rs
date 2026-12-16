@@ -48,14 +48,15 @@ fn validate_source_root(source: &Path, root_key: &str) -> Result<()> {
 }
 
 /// Run one sync under the process-wide writer lease and durable OpenTunes job
-/// ledger. The job and its Prepared operation are committed before rustunes is
-/// called; Started is committed before any device mutation can begin.
+/// ledger. The database mutex is held only while committing ledger transitions;
+/// it is released while rustunes communicates with the device.
 ///
-/// A failed call is recorded as failed in OpenTunes. rustunes' own journal is
-/// retained and is the source of truth for settling an interrupted device
-/// session on the next attempt.
+/// The job and its Prepared operation are committed before rustunes is called;
+/// Started is committed before any device mutation can begin. A failed call is
+/// recorded as failed in OpenTunes. rustunes' own journal is retained and is
+/// the source of truth for settling an interrupted device session on retry.
 pub async fn synchronize(
-    store: &mut StateStore,
+    store: &Mutex<StateStore>,
     adapter: &RustunesAdapter,
     request: SyncRequest<'_>,
     context: SyncJobContext<'_>,
@@ -63,22 +64,25 @@ pub async fn synchronize(
     let _lease: MutexGuard<'static, ()> = GLOBAL_DEVICE_WRITER.lock().await;
 
     validate_source_root(request.source, context.root_key)?;
-    let active = store.active_generation_id(context.root_key)?;
-    ensure!(
-        active.as_deref() == Some(context.catalog_revision),
-        "catalog revision is not the active complete generation for this library root"
-    );
-
-    let created_at = timestamp();
-    let handle = store.create_sync_job(
-        context.device_id,
-        context.root_key,
-        context.catalog_revision,
-        context.idempotency_key,
-        &created_at,
-        !request.add_only,
-    )?;
-    store.start_sync_job(&handle, &timestamp())?;
+    let handle = {
+        let mut store = store.lock().await;
+        let active = store.active_generation_id(context.root_key)?;
+        ensure!(
+            active.as_deref() == Some(context.catalog_revision),
+            "catalog revision is not the active complete generation for this library root"
+        );
+        let created_at = timestamp();
+        let handle = store.create_sync_job(
+            context.device_id,
+            context.root_key,
+            context.catalog_revision,
+            context.idempotency_key,
+            &created_at,
+            !request.add_only,
+        )?;
+        store.start_sync_job(&handle, &timestamp())?;
+        handle
+    };
 
     let sync = match adapter.sync(request).await {
         Ok(result) => result,
@@ -90,6 +94,7 @@ pub async fn synchronize(
                 "journal_recovery_required": true,
                 "error": message,
             });
+            let mut store = store.lock().await;
             store
                 .finish_sync_job(
                     &handle,
@@ -103,11 +108,13 @@ pub async fn synchronize(
         }
     };
 
-    let (catalog_revision_current, catalog_revision_check_error) =
+    let (catalog_revision_current, catalog_revision_check_error) = {
+        let mut store = store.lock().await;
         match store.active_generation_id(context.root_key) {
             Ok(active) => (active.as_deref() == Some(context.catalog_revision), None),
             Err(error) => (false, Some(error.to_string())),
-        };
+        }
+    };
 
     let (disposition, outcome) = match sync.outcome {
         SyncOutcome::Completed => (SyncJobDisposition::Completed, "completed"),
@@ -129,13 +136,16 @@ pub async fn synchronize(
         "removed": sync.removed,
         "skipped": sync.skipped,
     });
-    store.finish_sync_job(
-        &handle,
-        disposition,
-        &timestamp(),
-        &evidence.to_string(),
-        None,
-    )?;
+    {
+        let mut store = store.lock().await;
+        store.finish_sync_job(
+            &handle,
+            disposition,
+            &timestamp(),
+            &evidence.to_string(),
+            None,
+        )?;
+    }
 
     Ok(TrackedSyncResult {
         job_id: handle.job_id,
