@@ -38,8 +38,14 @@ pub enum StoreError {
     InvalidSyncJobTransition { job_id: String },
     #[error("device {device_id} was not found")]
     DeviceNotFound { device_id: String },
-    #[error("invalid pairing-state transition for device {device_id}: expected {expected}, found {found}")]
-    InvalidDevicePairingTransition { device_id: String, expected: String, found: String },
+    #[error(
+        "invalid pairing-state transition for device {device_id}: expected {expected}, found {found}"
+    )]
+    InvalidDevicePairingTransition {
+        device_id: String,
+        expected: String,
+        found: String,
+    },
 }
 
 pub struct StateStore {
@@ -48,8 +54,12 @@ pub struct StateStore {
 
 fn device_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<DeviceRecord> {
     Ok(DeviceRecord {
-        id: row.get(0)?, display_name: row.get(1)?, hardware_identifier_hash: row.get(2)?,
-        pairing_state: row.get(3)?, last_seen_at: row.get(4)?, created_at: row.get(5)?,
+        id: row.get(0)?,
+        display_name: row.get(1)?,
+        hardware_identifier_hash: row.get(2)?,
+        pairing_state: row.get(3)?,
+        last_seen_at: row.get(4)?,
+        created_at: row.get(5)?,
         updated_at: row.get(6)?,
     })
 }
@@ -144,7 +154,10 @@ impl StateStore {
     /// Register a device by its one-way hardware-identifier digest.
     /// Re-registering the same digest preserves its identity and pairing state.
     pub fn register_device(
-        &mut self, hardware_identifier_hash: &str, display_name: Option<&str>, now: &str,
+        &mut self,
+        hardware_identifier_hash: &str,
+        display_name: Option<&str>,
+        now: &str,
     ) -> Result<DeviceRecord, StoreError> {
         let id = Uuid::new_v4().to_string();
         self.connection.execute(
@@ -157,52 +170,88 @@ impl StateStore {
             params![id, display_name, hardware_identifier_hash, now],
         )?;
         self.device_by_hardware_hash(hardware_identifier_hash)?
-            .ok_or_else(|| StoreError::DeviceNotFound { device_id: hardware_identifier_hash.to_owned() })
+            .ok_or_else(|| StoreError::DeviceNotFound {
+                device_id: hardware_identifier_hash.to_owned(),
+            })
     }
 
     pub fn device_by_id(&self, device_id: &str) -> Result<Option<DeviceRecord>, StoreError> {
-        Ok(self.connection.query_row(
-            "SELECT id, display_name, hardware_identifier_hash, pairing_state, last_seen_at, created_at, updated_at
-             FROM devices WHERE id=?1",
-            [device_id], device_from_row,
-        ).optional()?)
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT id, display_name, hardware_identifier_hash, pairing_state,
+                        last_seen_at, created_at, updated_at
+                 FROM devices WHERE id=?1",
+                [device_id],
+                device_from_row,
+            )
+            .optional()?)
     }
 
-    pub fn device_by_hardware_hash(&self, hash: &str) -> Result<Option<DeviceRecord>, StoreError> {
-        Ok(self.connection.query_row(
-            "SELECT id, display_name, hardware_identifier_hash, pairing_state, last_seen_at, created_at, updated_at
-             FROM devices WHERE hardware_identifier_hash=?1",
-            [hash], device_from_row,
-        ).optional()?)
+    pub fn device_by_hardware_hash(
+        &self,
+        hash: &str,
+    ) -> Result<Option<DeviceRecord>, StoreError> {
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT id, display_name, hardware_identifier_hash, pairing_state,
+                        last_seen_at, created_at, updated_at
+                 FROM devices WHERE hardware_identifier_hash=?1",
+                [hash],
+                device_from_row,
+            )
+            .optional()?)
     }
 
     /// Compare-and-set prevents stale pairing attempts from overwriting newer state.
     pub fn transition_device_pairing(
-        &mut self, device_id: &str, expected_state: &str, next_state: &str, updated_at: &str,
+        &mut self,
+        device_id: &str,
+        expected_state: &str,
+        next_state: &str,
+        updated_at: &str,
     ) -> Result<(), StoreError> {
         let changed = self.connection.execute(
-            "UPDATE devices SET pairing_state=?3, updated_at=?4 WHERE id=?1 AND pairing_state=?2",
+            "UPDATE devices SET pairing_state=?3, updated_at=?4
+             WHERE id=?1 AND pairing_state=?2",
             params![device_id, expected_state, next_state, updated_at],
         )?;
-        if changed == 1 { return Ok(()); }
-        let found: Option<String> = self.connection.query_row(
-            "SELECT pairing_state FROM devices WHERE id=?1", [device_id], |row| row.get(0),
-        ).optional()?;
+        if changed == 1 {
+            return Ok(());
+        }
+        let found: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT pairing_state FROM devices WHERE id=?1",
+                [device_id],
+                |row| row.get(0),
+            )
+            .optional()?;
         match found {
-            None => Err(StoreError::DeviceNotFound { device_id: device_id.to_owned() }),
+            None => Err(StoreError::DeviceNotFound {
+                device_id: device_id.to_owned(),
+            }),
             Some(found) => Err(StoreError::InvalidDevicePairingTransition {
-                device_id: device_id.to_owned(), expected: expected_state.to_owned(), found,
+                device_id: device_id.to_owned(),
+                expected: expected_state.to_owned(),
+                found,
             }),
         }
     }
 
     pub fn map_device_entity(
-        &mut self, device_id: &str, entity_kind: &str, entity_id: &str,
-        native_persistent_id: &str, confirmed_at: &str,
+        &mut self,
+        device_id: &str,
+        entity_kind: &str,
+        entity_id: &str,
+        native_persistent_id: &str,
+        confirmed_at: &str,
     ) -> Result<(), StoreError> {
         self.connection.execute(
-            "INSERT INTO device_entity_map (device_id, entity_kind, entity_id, native_persistent_id, last_confirmed_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)
+            "INSERT INTO device_entity_map (
+                device_id, entity_kind, entity_id, native_persistent_id, last_confirmed_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT(device_id, entity_kind, entity_id) DO UPDATE SET
                 native_persistent_id=excluded.native_persistent_id,
                 last_confirmed_at=excluded.last_confirmed_at",
@@ -212,13 +261,20 @@ impl StateStore {
     }
 
     pub fn device_native_id(
-        &self, device_id: &str, entity_kind: &str, entity_id: &str,
+        &self,
+        device_id: &str,
+        entity_kind: &str,
+        entity_id: &str,
     ) -> Result<Option<String>, StoreError> {
-        Ok(self.connection.query_row(
-            "SELECT native_persistent_id FROM device_entity_map
-             WHERE device_id=?1 AND entity_kind=?2 AND entity_id=?3",
-            params![device_id, entity_kind, entity_id], |row| row.get(0),
-        ).optional()?)
+        Ok(self
+            .connection
+            .query_row(
+                "SELECT native_persistent_id FROM device_entity_map
+                 WHERE device_id=?1 AND entity_kind=?2 AND entity_id=?3",
+                params![device_id, entity_kind, entity_id],
+                |row| row.get(0),
+            )
+            .optional()?)
     }
 
     pub fn schema_version(&self) -> Result<u32, StoreError> {
