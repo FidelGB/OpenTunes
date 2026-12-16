@@ -16,7 +16,7 @@ use tokio::sync::{Mutex, MutexGuard};
 static GLOBAL_DEVICE_WRITER: Mutex<()> = Mutex::const_new(());
 
 /// Identifies the immutable catalog generation and target device for one job.
-/// The idempotency key must be stable across retries of the same user request.
+/// The idempotency key is unique per logical request; duplicate keys are rejected.
 #[derive(Debug, Clone, Copy)]
 pub struct SyncJobContext<'a> {
     pub device_id: &'a str,
@@ -101,10 +101,11 @@ pub async fn synchronize(
         }
     };
 
-    let catalog_revision_current = store
-        .active_generation_id(context.root_key)
-        .map(|active| active.as_deref() == Some(context.catalog_revision))
-        .unwrap_or(false);
+    let (catalog_revision_current, catalog_revision_check_error) =
+        match store.active_generation_id(context.root_key) {
+            Ok(active) => (active.as_deref() == Some(context.catalog_revision), None),
+            Err(error) => (false, Some(error.to_string())),
+        };
 
     let (disposition, outcome) = match sync.outcome {
         SyncOutcome::Completed => (SyncJobDisposition::Completed, "completed"),
@@ -116,6 +117,7 @@ pub async fn synchronize(
         "outcome": outcome,
         "catalog_revision": context.catalog_revision,
         "catalog_revision_current": catalog_revision_current,
+        "catalog_revision_check_error": catalog_revision_check_error,
         "run": sync.run.display().to_string(),
         "plan": sync.plan.display().to_string(),
         "journal": sync.journal.display().to_string(),
