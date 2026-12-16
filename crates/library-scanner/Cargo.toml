@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+
 [dependencies]
 opentunes-core = { path = "../opentunes-core" }
+serde_json.workspace = true
 thiserror.workspace = true
