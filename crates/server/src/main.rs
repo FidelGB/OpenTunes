@@ -125,9 +125,13 @@ async fn health() -> Json<Value> {
 
 async fn list_devices(State(state): State<AppState>) -> std::result::Result<Json<Value>, ApiError> {
     let store = state.store.lock().await;
-    let devices = store
-        .list_devices()
-        .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "store_error", error.to_string()))?;
+    let devices = store.list_devices().map_err(|error| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "store_error",
+            error.to_string(),
+        )
+    })?;
     let devices: Vec<Value> = devices.iter().map(device_json).collect();
     Ok(Json(json!({ "devices": devices })))
 }
@@ -152,8 +156,13 @@ async fn pair_device(
         .await
         .map_err(pairing_api_error)?;
 
-    let identity = DeviceIdentity::from_transport_identifier(&paired.udid)
-        .map_err(|error| ApiError::new(StatusCode::BAD_GATEWAY, "device_identity_error", error.to_string()))?;
+    let identity = DeviceIdentity::from_transport_identifier(&paired.udid).map_err(|error| {
+        ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "device_identity_error",
+            error.to_string(),
+        )
+    })?;
     let mut store = state.store.lock().await;
     let device = DeviceManager::register(
         &mut store,
@@ -161,21 +170,46 @@ async fn pair_device(
         paired.device_name.as_deref(),
         &timestamp(),
     )
-    .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "store_error", error.to_string()))?;
+    .map_err(|error| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "store_error",
+            error.to_string(),
+        )
+    })?;
 
     if device.pairing_state != "paired" {
-        DeviceManager::confirm_paired(&mut store, &device.id, &timestamp())
-            .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "pairing_state_error", error.to_string()))?;
+        DeviceManager::confirm_paired(&mut store, &device.id, &timestamp()).map_err(|error| {
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "pairing_state_error",
+                error.to_string(),
+            )
+        })?;
     }
 
     let device = store
         .device_by_id(&device.id)
-        .map_err(|error| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "store_error", error.to_string()))?
-        .ok_or_else(|| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "device_missing", "paired device disappeared from the state store"))?;
+        .map_err(|error| {
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "store_error",
+                error.to_string(),
+            )
+        })?
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "device_missing",
+                "paired device disappeared from the state store",
+            )
+        })?;
 
     Ok((
         StatusCode::OK,
-        Json(json!({ "device": device_json(&device), "pairing": { "transport": "usb", "verified": true } })),
+        Json(
+            json!({ "device": device_json(&device), "pairing": { "transport": "usb", "verified": true } }),
+        ),
     ))
 }
 
@@ -238,7 +272,9 @@ fn load_or_create_host_id(data_dir: &Path) -> AnyResult<String> {
                 .map_err(|_| anyhow!("{} does not contain a valid UUID", path.display()))?;
             Ok(parsed.hyphenated().to_string().to_uppercase())
         }
-        Err(error) => Err(error).with_context(|| format!("creating host identity {}", path.display())),
+        Err(error) => {
+            Err(error).with_context(|| format!("creating host identity {}", path.display()))
+        }
     }
 }
 
@@ -263,7 +299,14 @@ mod tests {
         let second = load_or_create_host_id(&dir).unwrap();
 
         assert_eq!(first, second);
-        assert_eq!(Uuid::parse_str(&first).unwrap().hyphenated().to_string().to_uppercase(), first);
+        assert_eq!(
+            Uuid::parse_str(&first)
+                .unwrap()
+                .hyphenated()
+                .to_string()
+                .to_uppercase(),
+            first
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 
