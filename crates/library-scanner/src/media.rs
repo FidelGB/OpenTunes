@@ -52,10 +52,12 @@ fn probe_file_with_tools(
 ) -> Result<AudioMetadata, MetadataError> {
     let probe = Command::new(ffprobe)
         .args([
-            "-v", "error",
+            "-v",
+            "error",
             "-show_entries",
             "format=duration:format_tags=title,artist,album_artist,album,track,disc",
-            "-of", "json",
+            "-of",
+            "json",
         ])
         .arg(path)
         .output()
@@ -94,7 +96,9 @@ fn probe_file_with_tools(
     if !fingerprint.status.success() {
         return Err(MetadataError::CommandFailed {
             program: ffmpeg.to_owned(),
-            stderr: String::from_utf8_lossy(&fingerprint.stderr).trim().to_owned(),
+            stderr: String::from_utf8_lossy(&fingerprint.stderr)
+                .trim()
+                .to_owned(),
         });
     }
 
