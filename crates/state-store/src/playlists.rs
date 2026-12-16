@@ -408,4 +408,63 @@ mod tests {
             .unwrap();
         assert_eq!(count, 0);
     }
+
+    #[test]
+    fn playlist_read_models_return_counts_and_ordered_catalog_metadata() {
+        let mut store = seeded_store();
+        let summary = store.import_playlist(
+            "/music",
+            "Favorites",
+            "Playlists/Favorites.m3u8",
+            "m3u8",
+            "fnv1a64:test",
+            &[
+                PlaylistImportEntry {
+                    source_entry: "Album/song.flac".into(),
+                    relative_path: "Album/song.flac".into(),
+                    display_title: Some("EXTINF title".into()),
+                    duration_seconds: Some(240),
+                },
+                PlaylistImportEntry {
+                    source_entry: "not-found.flac".into(),
+                    relative_path: "not-found.flac".into(),
+                    display_title: None,
+                    duration_seconds: None,
+                },
+                PlaylistImportEntry {
+                    source_entry: "Album/song.flac".into(),
+                    relative_path: "Album/song.flac".into(),
+                    display_title: None,
+                    duration_seconds: None,
+                },
+            ],
+            "5",
+        ).unwrap();
+
+        let playlists = store.list_playlists().unwrap();
+        assert_eq!(playlists.len(), 1);
+        assert_eq!(playlists[0].id, summary.id);
+        assert_eq!(playlists[0].entry_count, 3);
+        assert_eq!(playlists[0].resolved_count, 2);
+        assert_eq!(playlists[0].missing_count, 1);
+
+        let detail = store.get_playlist(&summary.id).unwrap().unwrap();
+        assert_eq!(detail.playlist.name, "Favorites");
+        assert_eq!(detail.entries.len(), 3);
+        assert_eq!(detail.entries[0].position, 0);
+        assert_eq!(detail.entries[0].track_id.as_deref(), Some("track-1"));
+        assert_eq!(detail.entries[0].track_title.as_deref(), Some("Song"));
+        assert_eq!(detail.entries[0].display_title.as_deref(), Some("EXTINF title"));
+        assert_eq!(detail.entries[0].duration_seconds, Some(240));
+        assert_eq!(detail.entries[1].resolution_status, "missing");
+        assert_eq!(detail.entries[1].track_id, None);
+        assert_eq!(detail.entries[2].track_id.as_deref(), Some("track-1"));
+    }
+
+    #[test]
+    fn get_playlist_returns_none_for_unknown_id() {
+        let store = seeded_store();
+        assert!(store.get_playlist("does-not-exist").unwrap().is_none());
+    }
+
 }
