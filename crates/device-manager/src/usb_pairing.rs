@@ -66,10 +66,41 @@ pub async fn pair_usb_device(
         return Err(UsbPairingError::DeviceNotConnectedOverUsb);
     }
 
-    let system_buid = mux.get_buid().await?;
     let provider = device.to_provider(address, "opentunes-pairing");
     let mut lockdown = LockdownClient::connect(&provider).await?;
 
+    // Reuse a host-side record when one already exists. This is important when
+    // the user paired the phone with libimobiledevice: asking the phone to pair
+    // again and then saving the record can fail even though trust is valid.
+    // Only the explicit "no PairRecordData" response permits a new pairing;
+    // transport, parsing, and other usbmuxd errors must fail closed.
+    let existing_pairing = match mux.get_pair_record(udid).await {
+        Ok(pairing) => Some(pairing),
+        Err(IdeviceError::UnexpectedResponse(message))
+            if message == "missing PairRecordData in pair record response" =>
+        {
+            None
+        }
+        Err(error) => return Err(error.into()),
+    };
+
+    if let Some(pairing) = existing_pairing {
+        // A cached record is trusted only after it successfully establishes TLS.
+        lockdown.start_session(&pairing).await?;
+        let device_name = lockdown
+            .get_value(Some("DeviceName"), None)
+            .await
+            .ok()
+            .and_then(|value| value.as_string().map(str::to_owned));
+
+        return Ok(UsbPairingResult {
+            udid: device.udid,
+            device_name,
+            host_id: pairing.host_id,
+        });
+    }
+
+    let system_buid = mux.get_buid().await?;
     let mut pairing = lockdown
         .pair_once(host_id.clone(), system_buid, config.host_name.as_deref())
         .await
