@@ -76,11 +76,7 @@ pub async fn pair_usb_device(
     // transport, parsing, and other usbmuxd errors must fail closed.
     let existing_pairing = match mux.get_pair_record(udid).await {
         Ok(pairing) => Some(pairing),
-        Err(IdeviceError::UnexpectedResponse(message))
-            if message == "missing PairRecordData in pair record response" =>
-        {
-            None
-        }
+        Err(error) if is_missing_pair_record(&error) => None
         Err(error) => return Err(error.into()),
     };
 
@@ -127,6 +123,14 @@ pub async fn pair_usb_device(
     })
 }
 
+fn is_missing_pair_record(error: &IdeviceError) -> bool {
+    matches!(
+        error,
+        IdeviceError::UnexpectedResponse(message)
+            if message == "missing PairRecordData in pair record response"
+    )
+}
+
 fn canonical_host_id(value: &str) -> Result<String, UsbPairingError> {
     Uuid::parse_str(value)
         .map(|id| id.hyphenated().to_string().to_uppercase())
@@ -145,6 +149,17 @@ fn map_pairing_error(error: IdeviceError) -> UsbPairingError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_explicit_missing_pair_record_allows_new_pairing() {
+        assert!(is_missing_pair_record(&IdeviceError::UnexpectedResponse(
+            "missing PairRecordData in pair record response".to_owned()
+        )));
+        assert!(!is_missing_pair_record(&IdeviceError::UnexpectedResponse(
+            "failed to parse raw pairing file from bytes".to_owned()
+        )));
+        assert!(!is_missing_pair_record(&IdeviceError::Timeout));
+    }
 
     #[test]
     fn host_id_is_canonicalized_and_stable() {
