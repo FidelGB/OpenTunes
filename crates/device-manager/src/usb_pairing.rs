@@ -76,7 +76,7 @@ pub async fn pair_usb_device(
     // transport, parsing, and other usbmuxd errors must fail closed.
     let existing_pairing = match mux.get_pair_record(udid).await {
         Ok(pairing) => Some(pairing),
-        Err(error) if is_missing_pair_record(&error) => None
+        Err(error) if is_missing_pair_record(&error) => None,
         Err(error) => return Err(error.into()),
     };
 
